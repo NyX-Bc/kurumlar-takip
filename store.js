@@ -35,7 +35,7 @@ function createSeedUsers() {
 function loadJson() {
   if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
   if (!fs.existsSync(DB_FILE)) {
-    const seed = { users: createSeedUsers(), kayitlar: [], istekler: [] };
+    const seed = { users: createSeedUsers(), kayitlar: [], istekler: [], logs: [], settings: {} };
     fs.writeFileSync(DB_FILE, JSON.stringify(seed, null, 2), 'utf8');
     return seed;
   }
@@ -43,6 +43,8 @@ function loadJson() {
   if (!Array.isArray(parsed.users)) parsed.users = createSeedUsers();
   if (!Array.isArray(parsed.kayitlar)) parsed.kayitlar = [];
   if (!Array.isArray(parsed.istekler)) parsed.istekler = [];
+  if (!Array.isArray(parsed.logs)) parsed.logs = [];
+  if (!parsed.settings || typeof parsed.settings !== 'object') parsed.settings = {};
   return parsed;
 }
 
@@ -115,6 +117,27 @@ async function initStore() {
     );
   `);
 
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS kt_logs (
+      id TEXT PRIMARY KEY,
+      user_id TEXT DEFAULT '',
+      user_name TEXT DEFAULT '',
+      user_role TEXT DEFAULT '',
+      kurum TEXT DEFAULT '',
+      action TEXT NOT NULL,
+      detail TEXT DEFAULT '',
+      created_at TIMESTAMPTZ DEFAULT NOW()
+    );
+  `);
+
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS kt_settings (
+      key TEXT PRIMARY KEY,
+      value JSONB NOT NULL,
+      updated_at TIMESTAMPTZ DEFAULT NOW()
+    );
+  `);
+
   const { rows } = await pool.query('SELECT COUNT(*)::int AS cnt FROM kt_users');
   if (rows[0].cnt === 0) {
     for (const u of createSeedUsers()) {
@@ -126,6 +149,76 @@ async function initStore() {
     }
   }
   console.log('Depolama modu: PostgreSQL (kalıcı veritabanı aktif)');
+}
+
+// ==================== SETTINGS ====================
+
+async function getSetting(key) {
+  if (!usePostgres) {
+    return loadJson().settings[key] || null;
+  }
+  const { rows } = await pool.query('SELECT value FROM kt_settings WHERE key = $1 LIMIT 1', [key]);
+  return rows[0]?.value || null;
+}
+
+async function setSetting(key, value) {
+  if (!usePostgres) {
+    const db = loadJson();
+    db.settings[key] = value;
+    saveJson(db);
+    return value;
+  }
+  await pool.query(
+    `INSERT INTO kt_settings (key, value, updated_at)
+     VALUES ($1, $2::jsonb, NOW())
+     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
+    [key, JSON.stringify(value)]
+  );
+  return value;
+}
+
+// ==================== LOGS ====================
+
+async function addLog(entry) {
+  if (!usePostgres) {
+    const db = loadJson();
+    db.logs.unshift(entry);
+    if (db.logs.length > 1000) db.logs = db.logs.slice(0, 1000);
+    saveJson(db);
+    return entry;
+  }
+  await pool.query(
+    `INSERT INTO kt_logs (id, user_id, user_name, user_role, kurum, action, detail, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [entry.id, entry.user_id || '', entry.user_name || '', entry.user_role || '', entry.kurum || '', entry.action, entry.detail || '', entry.created_at]
+  );
+  return entry;
+}
+
+async function listLogs({ limit = 200, kurum, action } = {}) {
+  if (!usePostgres) {
+    let list = loadJson().logs;
+    if (kurum && kurum !== 'all') list = list.filter(l => l.kurum === kurum);
+    if (action && action !== 'all') list = list.filter(l => l.action === action);
+    return list.slice(0, limit);
+  }
+  const conds = [];
+  const vals = [];
+  if (kurum && kurum !== 'all') {
+    vals.push(kurum);
+    conds.push(`kurum = $${vals.length}`);
+  }
+  if (action && action !== 'all') {
+    vals.push(action);
+    conds.push(`action = $${vals.length}`);
+  }
+  vals.push(limit);
+  const where = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
+  const { rows } = await pool.query(
+    `SELECT * FROM kt_logs ${where} ORDER BY created_at DESC LIMIT $${vals.length}`,
+    vals
+  );
+  return rows;
 }
 
 // ==================== USERS ====================
@@ -352,6 +445,10 @@ async function deleteIstek(id) {
 module.exports = {
   usePostgres,
   initStore,
+  getSetting,
+  setSetting,
+  addLog,
+  listLogs,
   findUserByUsername,
   listUsers,
   createUser,

@@ -14,7 +14,7 @@ app.use(cors());
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
-const KURUMLAR = [
+const DEFAULT_KURUMLAR = [
   {
     key: 'emniyet_zabita',
     number: 1,
@@ -77,12 +77,52 @@ const KURUMLAR = [
   }
 ];
 
-const VALID_KURUM_KEYS = KURUMLAR.map(k => k.key);
+const VALID_KURUM_KEYS = DEFAULT_KURUMLAR.map(k => k.key);
 const ALLOWED_RECORD_FIELDS = [
   'ad_soyad', 'dogum_tarihi', 'tc', 'telefon', 'anne_baba_adi',
   'ihlal_yeri', 'ailevi_durum', 'sosyal_yardim_durumu',
   'egitim_durumu', 'ev_adresi', 'yapilan_islem'
 ];
+
+async function getKurumlarConfig() {
+  const saved = await store.getSetting('kurumlar_config');
+  if (!Array.isArray(saved) || saved.length === 0) return DEFAULT_KURUMLAR;
+
+  return DEFAULT_KURUMLAR.map(def => {
+    const custom = saved.find(s => s.key === def.key);
+    if (!custom) return def;
+    return {
+      ...def,
+      shortName: (custom.shortName || def.shortName).trim(),
+      title: (custom.title || def.title).trim(),
+      fields: def.fields.map(df => {
+        const cf = Array.isArray(custom.fields) ? custom.fields.find(x => x.key === df.key) : null;
+        return cf ? {
+          ...df,
+          label: (cf.label || df.label).trim(),
+          group: (cf.group || df.group).trim()
+        } : df;
+      })
+    };
+  });
+}
+
+async function recordLog(user, action, detail, kurumOverride) {
+  try {
+    await store.addLog({
+      id: uuidv4(),
+      user_id: user?.id || '',
+      user_name: user?.name || user?.username || 'Sistem',
+      user_role: user?.role || '',
+      kurum: kurumOverride || user?.kurum || '',
+      action,
+      detail,
+      created_at: new Date().toISOString()
+    });
+  } catch (err) {
+    console.error('Log kayit hatasi:', err.message);
+  }
+}
 
 function authMiddleware(req, res, next) {
   const header = req.headers.authorization || '';
@@ -111,6 +151,25 @@ function pickRecordFields(body) {
   return clean;
 }
 
+function calcAge(dobStr) {
+  if (!dobStr) return null;
+  const d = new Date(dobStr);
+  if (Number.isNaN(d.getTime())) return null;
+  const now = new Date();
+  let age = now.getFullYear() - d.getFullYear();
+  const m = now.getMonth() - d.getMonth();
+  if (m < 0 || (m === 0 && now.getDate() < d.getDate())) age--;
+  if (age < 0 || age > 120) return null;
+  return age;
+}
+
+function normalizeText(s) {
+  return String(s || '')
+    .toLocaleLowerCase('tr-TR')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 // ==================== AUTH ====================
 
 app.post('/api/auth/login', async (req, res) => {
@@ -126,22 +185,48 @@ app.post('/api/auth/login', async (req, res) => {
 
     const payload = { id: user.id, username: user.username, name: user.name, role: user.role, kurum: user.kurum };
     const token = jwt.sign(payload, JWT_SECRET, { expiresIn: '24h' });
+    await recordLog(payload, 'GIRIS', `${payload.username} sisteme giriş yaptı.`);
     res.json({ token, user: payload });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
 });
 
-app.get('/api/meta', authMiddleware, (req, res) => {
-  const admin = isAdmin(req.user);
-  res.json({
-    user: req.user,
-    isAdmin: admin,
-    userKurum: req.user.kurum,
-    kurumlar: admin ? KURUMLAR : KURUMLAR.filter(k => k.key === req.user.kurum),
-    allKurumlar: KURUMLAR,
-    storage: store.usePostgres ? 'postgres' : 'json'
-  });
+app.get('/api/meta', authMiddleware, async (req, res) => {
+  try {
+    const admin = isAdmin(req.user);
+    const kurumlar = await getKurumlarConfig();
+    res.json({
+      user: req.user,
+      isAdmin: admin,
+      userKurum: req.user.kurum,
+      kurumlar: admin ? kurumlar : kurumlar.filter(k => k.key === req.user.kurum),
+      allKurumlar: kurumlar,
+      storage: store.usePostgres ? 'postgres' : 'json'
+    });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ==================== BAŞLIK / SÜTUN AYARLARI (ADMIN) ====================
+
+app.put('/api/settings/kurumlar', authMiddleware, async (req, res) => {
+  try {
+    if (!isAdmin(req.user)) {
+      return res.status(403).json({ error: 'Başlıkları yalnızca admin düzenleyebilir.' });
+    }
+    const incoming = req.body?.kurumlar;
+    if (!Array.isArray(incoming) || incoming.length === 0) {
+      return res.status(400).json({ error: 'Geçerli başlık listesi gönderilmedi.' });
+    }
+    await store.setSetting('kurumlar_config', incoming);
+    const updated = await getKurumlarConfig();
+    await recordLog(req.user, 'BASLIK_GUNCELLEME', 'Kurum ve sütun başlıkları güncellendi.', 'all');
+    res.json({ success: true, kurumlar: updated });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 // ==================== KAYITLAR ====================
@@ -196,6 +281,13 @@ app.post('/api/kayitlar', authMiddleware, async (req, res) => {
     }
 
     const created = await store.insertKayitlar(toCreate);
+    const names = created.map(c => c.ad_soyad).slice(0, 3).join(', ');
+    await recordLog(
+      req.user,
+      'KAYIT_EKLEME',
+      `${created.length} kayıt eklendi (${names}${created.length > 3 ? '...' : ''})`,
+      created[0]?.kurum
+    );
     res.json(isBatch ? created : created[0]);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -213,6 +305,7 @@ app.put('/api/kayitlar/:id', authMiddleware, async (req, res) => {
 
     const updates = pickRecordFields(req.body || {});
     const updated = await store.updateKayit(req.params.id, updates);
+    await recordLog(req.user, 'KAYIT_GUNCELLEME', `${updated.ad_soyad} kaydı güncellendi.`, existing.kurum);
     res.json(updated);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -229,6 +322,7 @@ app.delete('/api/kayitlar/:id', authMiddleware, async (req, res) => {
     }
 
     await store.deleteKayit(req.params.id);
+    await recordLog(req.user, 'KAYIT_SILME', `${existing.ad_soyad} kaydı silindi.`, existing.kurum);
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -283,6 +377,7 @@ app.post('/api/istekler', authMiddleware, async (req, res) => {
       created_at: new Date().toISOString()
     });
 
+    await recordLog(req.user, 'ISTEK_GONDERME', `Yeni istek: ${item.konu}`, targetKurum);
     res.json(item);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -308,6 +403,7 @@ app.put('/api/istekler/:id', authMiddleware, async (req, res) => {
       yanitlayan: req.user.name || req.user.username,
       yanit_tarihi: new Date().toISOString()
     });
+    await recordLog(req.user, 'ISTEK_YANITLAMA', `"${existing.konu}" isteği "${updated.durum}" olarak güncellendi.`, existing.kurum);
     res.json(updated);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -324,7 +420,151 @@ app.delete('/api/istekler/:id', authMiddleware, async (req, res) => {
     }
 
     await store.deleteIstek(req.params.id);
+    await recordLog(req.user, 'ISTEK_SILME', `"${existing.konu}" isteği silindi.`, existing.kurum);
     res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ==================== LOGLAR (ADMIN) ====================
+
+app.get('/api/logs', authMiddleware, async (req, res) => {
+  try {
+    if (!isAdmin(req.user)) return res.status(403).json({ error: 'Logları yalnızca admin görebilir.' });
+    const logs = await store.listLogs({
+      limit: Math.min(Number(req.query.limit) || 200, 500),
+      kurum: req.query.kurum,
+      action: req.query.action
+    });
+    res.json(logs);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// ==================== İSTATİSTİK & ANALİZ ====================
+
+app.get('/api/analiz', authMiddleware, async (req, res) => {
+  try {
+    const admin = isAdmin(req.user);
+    const kurumFilter = !admin
+      ? req.user.kurum
+      : (req.query.kurum && VALID_KURUM_KEYS.includes(req.query.kurum) ? req.query.kurum : null);
+
+    const rows = await store.listKayitlar({ kurum: kurumFilter });
+    const kurumlar = await getKurumlarConfig();
+
+    const ages = [];
+    const buckets = {
+      '0-6': 0,
+      '7-11': 0,
+      '12-14': 0,
+      '15-17': 0,
+      '18+': 0,
+      'Belirtilmemiş': 0
+    };
+    const exactAgeCounts = {};
+    const kurumCounts = {};
+    kurumlar.forEach(k => { kurumCounts[k.key] = 0; });
+
+    // Group by person (TC if 11 digits or non-empty, else normalized Ad Soyad + Doğum Tarihi)
+    const personMap = new Map();
+
+    for (const r of rows) {
+      kurumCounts[r.kurum] = (kurumCounts[r.kurum] || 0) + 1;
+
+      const age = calcAge(r.dogum_tarihi);
+      if (age === null) {
+        buckets['Belirtilmemiş']++;
+      } else {
+        ages.push(age);
+        exactAgeCounts[age] = (exactAgeCounts[age] || 0) + 1;
+        if (age <= 6) buckets['0-6']++;
+        else if (age <= 11) buckets['7-11']++;
+        else if (age <= 14) buckets['12-14']++;
+        else if (age <= 17) buckets['15-17']++;
+        else buckets['18+']++;
+      }
+
+      const cleanTc = String(r.tc || '').replace(/\D/g, '');
+      const cleanName = normalizeText(r.ad_soyad);
+      if (!cleanName && !cleanTc) continue;
+
+      const personKey = cleanTc.length >= 6
+        ? `tc:${cleanTc}`
+        : `name:${cleanName}|${r.dogum_tarihi || ''}`;
+
+      if (!personMap.has(personKey)) {
+        personMap.set(personKey, {
+          ad_soyad: r.ad_soyad,
+          tc: r.tc || '-',
+          dogum_tarihi: r.dogum_tarihi || '',
+          yas: age,
+          toplam_tekrar: 0,
+          kurumlar: new Set(),
+          islemler: [],
+          islemSayilari: {},
+          tarihler: []
+        });
+      }
+
+      const p = personMap.get(personKey);
+      p.toplam_tekrar++;
+      p.kurumlar.add(r.kurum);
+      if (!p.tc || p.tc === '-') p.tc = r.tc || '-';
+      if (p.yas === null && age !== null) p.yas = age;
+      if (!p.dogum_tarihi && r.dogum_tarihi) p.dogum_tarihi = r.dogum_tarihi;
+
+      const islemText = (r.yapilan_islem || r.ihlal_yeri || 'Belirtilmemiş').trim();
+      p.islemler.push(islemText);
+      const islemKey = normalizeText(islemText);
+      if (islemKey && islemKey !== 'belirtilmemiş') {
+        p.islemSayilari[islemKey] = {
+          label: islemText,
+          count: (p.islemSayilari[islemKey]?.count || 0) + 1
+        };
+      }
+      if (r.created_at) p.tarihler.push(r.created_at);
+    }
+
+    const ortalamaYas = ages.length > 0
+      ? Number((ages.reduce((a, b) => a + b, 0) / ages.length).toFixed(1))
+      : null;
+
+    const tekrarlayanlar = [];
+    for (const p of personMap.values()) {
+      if (p.toplam_tekrar >= 2) {
+        const ayniIslemTekrarlari = Object.values(p.islemSayilari).filter(x => x.count >= 2);
+        tekrarlayanlar.push({
+          ad_soyad: p.ad_soyad,
+          tc: p.tc,
+          dogum_tarihi: p.dogum_tarihi,
+          yas: p.yas,
+          toplam_tekrar: p.toplam_tekrar,
+          ayni_islem_tekrar: ayniIslemTekrarlari.length > 0,
+          ayni_islem_detay: ayniIslemTekrarlari.map(x => `${x.label} (${x.count} kez)`),
+          tum_islemler: [...new Set(p.islemler)],
+          kurumlar: [...p.kurumlar],
+          son_tarih: p.tarihler.sort().reverse()[0] || null
+        });
+      }
+    }
+
+    tekrarlayanlar.sort((a, b) => b.toplam_tekrar - a.toplam_tekrar);
+
+    res.json({
+      toplamKayit: rows.length,
+      tekilKisi: personMap.size,
+      yasHesaplanan: ages.length,
+      ortalamaYas,
+      enKucukYas: ages.length ? Math.min(...ages) : null,
+      enBuyukYas: ages.length ? Math.max(...ages) : null,
+      yasGruplari: buckets,
+      yasDagilimi: exactAgeCounts,
+      kurumDagilimi: kurumCounts,
+      tekrarlayanlar
+    });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -363,6 +603,7 @@ app.post('/api/users', authMiddleware, async (req, res) => {
       kurum: finalKurum,
       created_at: new Date().toISOString()
     });
+    await recordLog(req.user, 'KULLANICI_EKLEME', `${safe.username} (${safe.role}) kullanıcısı oluşturuldu.`, finalKurum);
     res.json(safe);
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -377,6 +618,7 @@ app.delete('/api/users/:id', authMiddleware, async (req, res) => {
     }
     const ok = await store.deleteUser(req.params.id);
     if (!ok) return res.status(404).json({ error: 'Kullanıcı bulunamadı.' });
+    await recordLog(req.user, 'KULLANICI_SILME', `Kullanıcı (${req.params.id}) silindi.`, 'all');
     res.json({ success: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
