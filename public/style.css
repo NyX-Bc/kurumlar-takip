@@ -477,3 +477,95 @@ body {
   .card-title { font-size: 17px; }
   .kurum-tab { min-width: 205px; }
 }
+
+/* Analytics KPI & Charts */
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.kpi-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 16px;
+}
+.kpi-card.highlight {
+  border-color: #93c5fd;
+  background: #f8fbff;
+}
+.kpi-card.alert {
+  border-color: #fca5a5;
+  background: #fef2f2;
+}
+.kpi-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.kpi-value {
+  font-size: 28px;
+  font-weight: 800;
+  color: #0f172a;
+  margin: 6px 0 2px;
+}
+.kpi-card.alert .kpi-value { color: #b91c1c; }
+.kpi-sub { font-size: 12px; color: #64748b; }
+
+.chart-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 16px;
+  margin-bottom: 18px;
+}
+.chart-box {
+  position: relative;
+  height: 270px;
+}
+
+.repeat-badge {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  background: #fee2e2;
+  color: #991b1b;
+}
+.repeat-badge.high {
+  background: #b91c1c;
+  color: #ffffff;
+}
+
+.log-badge {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  background: #e2e8f0;
+  color: #1e293b;
+  white-space: nowrap;
+}
+.log-KAYIT_EKLEME { background: #d1fae5; color: #065f46; }
+.log-KAYIT_GUNCELLEME, .log-BASLIK_GUNCELLEME { background: #dbeafe; color: #1e40af; }
+.log-KAYIT_SILME, .log-ISTEK_SILME, .log-KULLANICI_SILME { background: #fee2e2; color: #991b1b; }
+.log-ISTEK_GONDERME { background: #fef3c7; color: #92400e; }
+.log-ISTEK_YANITLAMA { background: #ede9fe; color: #5b21b6; }
+
+.title-edit-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-bottom: 10px;
+  padding: 10px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+}
+@media (max-width: 640px) {
+  .title-edit-row { grid-template-columns: 1fr; }
+}

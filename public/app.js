@@ -4,7 +4,12 @@ let activeKurumKey = null;
 let allRecords = [];
 let allRequests = [];
 let allUsers = [];
+let allLogs = [];
+let lastAnaliz = null;
 let draftsByKurum = {};
+let ageChartInstance = null;
+let kurumChartInstance = null;
+let titleDraftConfig = [];
 
 const STATUS_LABELS = {
   beklemede: 'Beklemede',
@@ -12,6 +17,19 @@ const STATUS_LABELS = {
   onaylandi: 'Onaylandı',
   reddedildi: 'Reddedildi',
   tamamlandi: 'Tamamlandı'
+};
+
+const LOG_ACTION_LABELS = {
+  GIRIS: 'Giriş',
+  KAYIT_EKLEME: 'Kayıt Ekleme',
+  KAYIT_GUNCELLEME: 'Kayıt Güncelleme',
+  KAYIT_SILME: 'Kayıt Silme',
+  ISTEK_GONDERME: 'İstek Gönderme',
+  ISTEK_YANITLAMA: 'İstek Yanıtlama',
+  ISTEK_SILME: 'İstek Silme',
+  BASLIK_GUNCELLEME: 'Başlık Güncelleme',
+  KULLANICI_EKLEME: 'Kullanıcı Ekleme',
+  KULLANICI_SILME: 'Kullanıcı Silme'
 };
 
 function esc(s) {
@@ -64,8 +82,9 @@ function getKurum(key) {
 }
 
 function getKurumName(key) {
+  if (key === 'all') return 'Tüm Kurumlar';
   const k = getKurum(key);
-  return k ? k.shortName : key;
+  return k ? k.shortName : (key || '-');
 }
 
 function logout() {
@@ -76,7 +95,6 @@ function logout() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-  // Login
   document.getElementById('loginForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const errBox = document.getElementById('loginErr');
@@ -105,7 +123,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
   document.getElementById('logoutBtn').addEventListener('click', logout);
 
-  // View tabs
   document.querySelectorAll('.view-tab').forEach(btn => {
     btn.addEventListener('click', () => {
       document.querySelectorAll('.view-tab').forEach(b => b.classList.remove('active'));
@@ -114,17 +131,20 @@ document.addEventListener('DOMContentLoaded', () => {
       document.getElementById('viewKayitlar').style.display = v === 'kayitlar' ? 'block' : 'none';
       document.getElementById('viewIstekler').style.display = v === 'istekler' ? 'block' : 'none';
       document.getElementById('viewKullanicilar').style.display = v === 'kullanicilar' ? 'block' : 'none';
+      document.getElementById('viewLoglar').style.display = v === 'loglar' ? 'block' : 'none';
+      document.getElementById('viewAnaliz').style.display = v === 'analiz' ? 'block' : 'none';
+
+      if (v === 'loglar' && meta?.isAdmin) loadLogs();
+      if (v === 'analiz') loadAnaliz();
     });
   });
 
-  // Modals close
   document.querySelectorAll('[data-close]').forEach(btn => {
     btn.addEventListener('click', () => {
       document.getElementById(btn.dataset.close).classList.remove('show');
     });
   });
 
-  // Actions
   document.getElementById('addRowBtn').addEventListener('click', addDraftRow);
   document.getElementById('saveAllBtn').addEventListener('click', saveAllDrafts);
   document.getElementById('excelBtn').addEventListener('click', exportExcel);
@@ -141,6 +161,23 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('replyForm').addEventListener('submit', submitReply);
   document.getElementById('editForm').addEventListener('submit', submitEdit);
 
+  // Editable Titles
+  document.getElementById('editTitlesBtn').addEventListener('click', openTitlesModal);
+  document.getElementById('titleKurumSelect').addEventListener('change', renderTitlesEditorForSelected);
+  document.getElementById('titlesForm').addEventListener('submit', saveTitles);
+
+  // Logs
+  document.getElementById('refreshLogsBtn').addEventListener('click', loadLogs);
+  document.getElementById('logKurumFilter').addEventListener('change', loadLogs);
+  document.getElementById('logActionFilter').addEventListener('change', loadLogs);
+  document.getElementById('logSearch').addEventListener('input', renderLogs);
+
+  // Analytics
+  document.getElementById('refreshAnalizBtn').addEventListener('click', loadAnaliz);
+  document.getElementById('analizKurumFilter').addEventListener('change', loadAnaliz);
+  document.getElementById('repeatFilterMode').addEventListener('change', renderRepeatTable);
+
+  // Users
   document.getElementById('openUserModalBtn').addEventListener('click', () => {
     document.getElementById('userForm').reset();
     document.getElementById('uKurumWrap').style.display = 'block';
@@ -158,6 +195,18 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 });
 
+function populateKurumSelects() {
+  const optsAll = '<option value="all">Tüm Kurumlar</option>' +
+    meta.allKurumlar.map(k => `<option value="${k.key}">${k.number}. ${esc(k.shortName)}</option>`).join('');
+  const optsOnly = meta.allKurumlar.map(k => `<option value="${k.key}">${k.number}. ${esc(k.shortName)}</option>`).join('');
+
+  document.getElementById('reqKurumFilter').innerHTML = optsAll;
+  document.getElementById('logKurumFilter').innerHTML = optsAll;
+  document.getElementById('analizKurumFilter').innerHTML = optsAll;
+  document.getElementById('reqFormKurum').innerHTML = optsOnly;
+  document.getElementById('uKurum').innerHTML = optsOnly;
+}
+
 async function startApp() {
   try {
     meta = await api('/meta');
@@ -173,31 +222,30 @@ async function startApp() {
       ? `${meta.user.name} (Admin)`
       : `${meta.user.name} - ${getKurumName(meta.userKurum)}`;
 
+    populateKurumSelects();
+
     if (meta.isAdmin) {
       document.getElementById('kurumKicker').textContent = 'KURUM SEÇİN';
       document.getElementById('istekSub').textContent = 'Tüm kurumlardan gelen istekler burada listelenir. Durum güncelleyip yanıt yazabilirsiniz.';
       document.getElementById('usersTabBtn').style.display = 'inline-flex';
-
-      const kf = document.getElementById('reqKurumFilter');
-      kf.style.display = 'inline-block';
-      kf.innerHTML = '<option value="all">Tüm Kurumlar</option>' +
-        meta.allKurumlar.map(k => `<option value="${k.key}">${k.number}. ${esc(k.shortName)}</option>`).join('');
-
+      document.getElementById('logsTabBtn').style.display = 'inline-flex';
+      document.getElementById('editTitlesBtn').style.display = 'inline-flex';
+      document.getElementById('reqKurumFilter').style.display = 'inline-block';
       document.getElementById('reqKurumWrap').style.display = 'block';
-      document.getElementById('reqFormKurum').innerHTML =
-        meta.allKurumlar.map(k => `<option value="${k.key}">${k.number}. ${esc(k.shortName)}</option>`).join('');
-      document.getElementById('uKurum').innerHTML =
-        meta.allKurumlar.map(k => `<option value="${k.key}">${k.number}. ${esc(k.shortName)}</option>`).join('');
+      document.getElementById('analizKurumFilter').style.display = 'inline-block';
     } else {
       document.getElementById('kurumKicker').textContent = 'KURUMUNUZ';
       document.getElementById('istekSub').textContent = 'Admine gönderdiğiniz istekleri ve admin yanıtlarını buradan takip edebilirsiniz.';
       document.getElementById('usersTabBtn').style.display = 'none';
+      document.getElementById('logsTabBtn').style.display = 'none';
+      document.getElementById('editTitlesBtn').style.display = 'none';
       document.getElementById('reqKurumFilter').style.display = 'none';
       document.getElementById('reqKurumWrap').style.display = 'none';
+      document.getElementById('analizKurumFilter').style.display = 'none';
     }
 
     const tasks = [loadRecords(), loadRequests()];
-    if (meta.isAdmin) tasks.push(loadUsers());
+    if (meta.isAdmin) tasks.push(loadUsers(), loadLogs());
     await Promise.all(tasks);
 
     renderKurumTabs();
@@ -429,6 +477,77 @@ window.delRecord = async (id) => {
   }
 };
 
+// ==================== BAŞLIK / SÜTUN DÜZENLEME (ADMIN) ====================
+
+function openTitlesModal() {
+  titleDraftConfig = JSON.parse(JSON.stringify(meta.allKurumlar));
+  const sel = document.getElementById('titleKurumSelect');
+  sel.innerHTML = titleDraftConfig.map(k => `<option value="${k.key}">${k.number}. ${esc(k.shortName)}</option>`).join('');
+  sel.value = activeKurumKey;
+  renderTitlesEditorForSelected();
+  document.getElementById('titlesModal').classList.add('show');
+}
+
+function syncCurrentTitleInputs() {
+  const key = document.getElementById('titleKurumSelect').dataset.loadedKey;
+  if (!key) return;
+  const k = titleDraftConfig.find(x => x.key === key);
+  if (!k) return;
+  k.shortName = document.getElementById('titleShortName').value.trim() || k.shortName;
+  k.title = document.getElementById('titleMainTitle').value.trim() || k.title;
+  document.querySelectorAll('#titleColumnsEditor [data-colkey]').forEach(inp => {
+    const f = k.fields.find(x => x.key === inp.dataset.colkey);
+    if (!f) return;
+    if (inp.dataset.prop === 'label') f.label = inp.value.trim() || f.label;
+    if (inp.dataset.prop === 'group') f.group = inp.value.trim() || f.group;
+  });
+}
+
+function renderTitlesEditorForSelected() {
+  syncCurrentTitleInputs();
+  const sel = document.getElementById('titleKurumSelect');
+  const key = sel.value;
+  sel.dataset.loadedKey = key;
+  const k = titleDraftConfig.find(x => x.key === key);
+  if (!k) return;
+
+  document.getElementById('titleShortName').value = k.shortName;
+  document.getElementById('titleMainTitle').value = k.title;
+  document.getElementById('titleColumnsEditor').innerHTML = k.fields.map(f => `
+    <div class="title-edit-row">
+      <div class="field" style="margin:0;">
+        <label>Sütun Adı (<code>${esc(f.key)}</code>)</label>
+        <input type="text" data-colkey="${esc(f.key)}" data-prop="label" value="${esc(f.label)}" required>
+      </div>
+      <div class="field" style="margin:0;">
+        <label>Üst Grup Başlığı</label>
+        <input type="text" data-colkey="${esc(f.key)}" data-prop="group" value="${esc(f.group)}" required>
+      </div>
+    </div>
+  `).join('');
+}
+
+async function saveTitles(e) {
+  e.preventDefault();
+  syncCurrentTitleInputs();
+  try {
+    const res = await api('/settings/kurumlar', {
+      method: 'PUT',
+      body: JSON.stringify({ kurumlar: titleDraftConfig })
+    });
+    meta.allKurumlar = res.kurumlar;
+    meta.kurumlar = meta.isAdmin ? res.kurumlar : res.kurumlar.filter(k => k.key === meta.userKurum);
+    populateKurumSelects();
+    renderKurumTabs();
+    renderDraftSection();
+    renderSavedTable();
+    document.getElementById('titlesModal').classList.remove('show');
+    showToast('Başlıklar kaydedildi.');
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
 // ==================== İSTEKLER ====================
 
 function openReqModal(pre = {}) {
@@ -554,6 +673,149 @@ window.delReq = async (id) => {
     showToast(err.message, 'error');
   }
 };
+
+// ==================== LOGLAR (ADMIN) ====================
+
+async function loadLogs() {
+  if (!meta?.isAdmin) return;
+  try {
+    const kurum = document.getElementById('logKurumFilter').value || 'all';
+    const action = document.getElementById('logActionFilter').value || 'all';
+    allLogs = await api(`/logs?kurum=${encodeURIComponent(kurum)}&action=${encodeURIComponent(action)}&limit=250`);
+    renderLogs();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+function renderLogs() {
+  const q = (document.getElementById('logSearch').value || '').toLowerCase().trim();
+  const list = allLogs.filter(l => {
+    if (!q) return true;
+    return `${l.user_name} ${l.detail} ${l.action} ${getKurumName(l.kurum)}`.toLowerCase().includes(q);
+  });
+
+  const tbody = document.getElementById('logsTbody');
+  if (list.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="5" style="text-align:center; padding:22px; color:#64748b;">Log kaydı bulunamadı.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = list.map(l => `
+    <tr>
+      <td style="white-space:nowrap; color:#475569;">${fmtDate(l.created_at)}</td>
+      <td><strong>${esc(l.user_name)}</strong></td>
+      <td>${esc(getKurumName(l.kurum))}</td>
+      <td><span class="log-badge log-${esc(l.action)}">${esc(LOG_ACTION_LABELS[l.action] || l.action)}</span></td>
+      <td>${esc(l.detail)}</td>
+    </tr>
+  `).join('');
+}
+
+// ==================== İSTATİSTİK & ANALİZ ====================
+
+async function loadAnaliz() {
+  try {
+    const kf = meta.isAdmin ? (document.getElementById('analizKurumFilter').value || 'all') : '';
+    const qs = kf && kf !== 'all' ? `?kurum=${encodeURIComponent(kf)}` : '';
+    lastAnaliz = await api('/analiz' + qs);
+    renderAnaliz();
+  } catch (err) {
+    showToast(err.message, 'error');
+  }
+}
+
+function renderAnaliz() {
+  if (!lastAnaliz) return;
+  const a = lastAnaliz;
+
+  document.getElementById('kpiAvgAge').textContent = a.ortalamaYas !== null ? `${a.ortalamaYas} yaş` : '-';
+  document.getElementById('kpiAgeRange').textContent = a.yasHesaplanan > 0
+    ? `${a.yasHesaplanan} kayıt | En küçük: ${a.enKucukYas}, En büyük: ${a.enBuyukYas}`
+    : 'Doğum tarihi girilmiş kayıt yok';
+  document.getElementById('kpiTotalRecords').textContent = a.toplamKayit;
+  document.getElementById('kpiUniquePersons').textContent = a.tekilKisi;
+  document.getElementById('kpiRepeatCount').textContent = a.tekrarlayanlar.length;
+
+  renderCharts(a);
+  renderRepeatTable();
+}
+
+function renderCharts(a) {
+  if (typeof Chart === 'undefined') return;
+
+  const ageCtx = document.getElementById('ageChart').getContext('2d');
+  if (ageChartInstance) ageChartInstance.destroy();
+  const ageLabels = Object.keys(a.yasGruplari);
+  const ageValues = Object.values(a.yasGruplari);
+
+  ageChartInstance = new Chart(ageCtx, {
+    type: 'bar',
+    data: {
+      labels: ageLabels,
+      datasets: [{
+        label: 'Kişi / Kayıt Sayısı',
+        data: ageValues,
+        backgroundColor: ['#3b82f6', '#2563eb', '#1d4ed8', '#f59e0b', '#10b981', '#94a3b8'],
+        borderRadius: 6
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } }
+    }
+  });
+
+  const kCtx = document.getElementById('kurumChart').getContext('2d');
+  if (kurumChartInstance) kurumChartInstance.destroy();
+  const kKeys = Object.keys(a.kurumDagilimi);
+  kurumChartInstance = new Chart(kCtx, {
+    type: 'doughnut',
+    data: {
+      labels: kKeys.map(k => getKurumName(k)),
+      datasets: [{
+        data: kKeys.map(k => a.kurumDagilimi[k]),
+        backgroundColor: ['#1d4ed8', '#059669', '#d97706', '#7c3aed']
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      plugins: { legend: { position: 'bottom' } }
+    }
+  });
+}
+
+function renderRepeatTable() {
+  const tbody = document.getElementById('repeatTbody');
+  if (!lastAnaliz) return;
+  const mode = document.getElementById('repeatFilterMode').value;
+  let list = lastAnaliz.tekrarlayanlar || [];
+  if (mode === 'same_offense') {
+    list = list.filter(x => x.ayni_islem_tekrar);
+  }
+
+  if (list.length === 0) {
+    tbody.innerHTML = '<tr><td colspan="9" style="text-align:center; padding:24px; color:#64748b;">Bu kritere uyan tekrarlayan kayıt bulunmuyor.</td></tr>';
+    return;
+  }
+
+  tbody.innerHTML = list.map((p, i) => `
+    <tr>
+      <td style="font-weight:700; color:#475569;">${i + 1}</td>
+      <td><strong>${esc(p.ad_soyad)}</strong></td>
+      <td><code>${esc(p.tc)}</code></td>
+      <td>${p.yas !== null ? esc(p.yas) : '-'}</td>
+      <td><span class="repeat-badge ${p.toplam_tekrar >= 3 ? 'high' : ''}">${p.toplam_tekrar} Kez</span></td>
+      <td>${p.ayni_islem_detay.length ? esc(p.ayni_islem_detay.join(', ')) : '<span style="color:#64748b;">Farklı işlemler</span>'}</td>
+      <td>${esc(p.kurumlar.map(getKurumName).join(', '))}</td>
+      <td>${esc(p.tum_islemler.join(' | '))}</td>
+      <td style="white-space:nowrap;">${fmtDate(p.son_tarih)}</td>
+    </tr>
+  `).join('');
+}
 
 // ==================== KULLANICILAR (ADMIN) ====================
 
