@@ -4,7 +4,7 @@ const path = require('path');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const { v4: uuidv4 } = require('uuid');
-const { loadDb, saveDb } = require('./store');
+const store = require('./store');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -113,20 +113,23 @@ function pickRecordFields(body) {
 
 // ==================== AUTH ====================
 
-app.post('/api/auth/login', (req, res) => {
-  const { username, password } = req.body || {};
-  if (!username || !password) {
-    return res.status(400).json({ error: 'Kullanıcı adı ve şifre zorunludur.' });
-  }
-  const db = loadDb();
-  const user = db.users.find(u => u.username.toLowerCase() === String(username).trim().toLowerCase());
-  if (!user || !bcrypt.compareSync(password, user.password)) {
-    return res.status(401).json({ error: 'Kullanıcı adı veya şifre hatalı.' });
-  }
+app.post('/api/auth/login', async (req, res) => {
+  try {
+    const { username, password } = req.body || {};
+    if (!username || !password) {
+      return res.status(400).json({ error: 'Kullanıcı adı ve şifre zorunludur.' });
+    }
+    const user = await store.findUserByUsername(username);
+    if (!user || !bcrypt.compareSync(password, user.password)) {
+      return res.status(401).json({ error: 'Kullanıcı adı veya şifre hatalı.' });
+    }
 
-  const payload = { id: user.id, username: user.username, name: user.name, role: user.role, kurum: user.kurum };
-  const token = jwt.sign(payload, JWT_SECRET, { expiresIn: '24h' });
-  res.json({ token, user: payload });
+    const payload = { id: user.id, username: user.username, name: user.name, role: user.role, kurum: user.kurum };
+    const token = jwt.sign(payload, JWT_SECRET, { expiresIn: '24h' });
+    res.json({ token, user: payload });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
 app.get('/api/meta', authMiddleware, (req, res) => {
@@ -136,242 +139,259 @@ app.get('/api/meta', authMiddleware, (req, res) => {
     isAdmin: admin,
     userKurum: req.user.kurum,
     kurumlar: admin ? KURUMLAR : KURUMLAR.filter(k => k.key === req.user.kurum),
-    allKurumlar: KURUMLAR
+    allKurumlar: KURUMLAR,
+    storage: store.usePostgres ? 'postgres' : 'json'
   });
 });
 
 // ==================== KAYITLAR ====================
 
-app.get('/api/kayitlar', authMiddleware, (req, res) => {
-  const db = loadDb();
-  const admin = isAdmin(req.user);
-  let rows = db.kayitlar;
-
-  if (!admin) {
-    rows = rows.filter(r => r.kurum === req.user.kurum);
-  } else if (req.query.kurum && VALID_KURUM_KEYS.includes(req.query.kurum)) {
-    rows = rows.filter(r => r.kurum === req.query.kurum);
-  }
-
-  rows = [...rows].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
-  res.json(rows);
-});
-
-app.post('/api/kayitlar', authMiddleware, (req, res) => {
-  const db = loadDb();
-  const admin = isAdmin(req.user);
-  const isBatch = Array.isArray(req.body);
-  const items = isBatch ? req.body : [req.body];
-
-  if (items.length === 0) {
-    return res.status(400).json({ error: 'Kaydedilecek satır bulunamadı.' });
-  }
-
-  const now = new Date().toISOString();
-  const created = [];
-
-  for (const item of items) {
-    const fields = pickRecordFields(item || {});
-    if (!fields.ad_soyad) {
-      return res.status(400).json({ error: 'Ad Soyad alanı zorunludur.' });
+app.get('/api/kayitlar', authMiddleware, async (req, res) => {
+  try {
+    const admin = isAdmin(req.user);
+    let kurum = null;
+    if (!admin) {
+      kurum = req.user.kurum;
+    } else if (req.query.kurum && VALID_KURUM_KEYS.includes(req.query.kurum)) {
+      kurum = req.query.kurum;
     }
-    const targetKurum = admin && VALID_KURUM_KEYS.includes(item.kurum) ? item.kurum : req.user.kurum;
-    if (!VALID_KURUM_KEYS.includes(targetKurum)) {
-      return res.status(400).json({ error: 'Geçerli bir kurum seçilmelidir.' });
+    const rows = await store.listKayitlar({ kurum });
+    res.json(rows);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
+});
+
+app.post('/api/kayitlar', authMiddleware, async (req, res) => {
+  try {
+    const admin = isAdmin(req.user);
+    const isBatch = Array.isArray(req.body);
+    const items = isBatch ? req.body : [req.body];
+
+    if (items.length === 0) {
+      return res.status(400).json({ error: 'Kaydedilecek satır bulunamadı.' });
     }
-    const rec = {
-      id: uuidv4(),
-      kurum: targetKurum,
-      ...fields,
-      created_by: req.user.name || req.user.username,
-      created_by_id: req.user.id,
-      created_at: now,
-      updated_at: now
-    };
-    db.kayitlar.push(rec);
-    created.push(rec);
-  }
 
-  saveDb(db);
-  res.json(isBatch ? created : created[0]);
+    const now = new Date().toISOString();
+    const toCreate = [];
+
+    for (const item of items) {
+      const fields = pickRecordFields(item || {});
+      if (!fields.ad_soyad) {
+        return res.status(400).json({ error: 'Ad Soyad alanı zorunludur.' });
+      }
+      const targetKurum = admin && VALID_KURUM_KEYS.includes(item.kurum) ? item.kurum : req.user.kurum;
+      if (!VALID_KURUM_KEYS.includes(targetKurum)) {
+        return res.status(400).json({ error: 'Geçerli bir kurum seçilmelidir.' });
+      }
+      toCreate.push({
+        id: uuidv4(),
+        kurum: targetKurum,
+        ...fields,
+        created_by: req.user.name || req.user.username,
+        created_by_id: req.user.id,
+        created_at: now,
+        updated_at: now
+      });
+    }
+
+    const created = await store.insertKayitlar(toCreate);
+    res.json(isBatch ? created : created[0]);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
-app.put('/api/kayitlar/:id', authMiddleware, (req, res) => {
-  const db = loadDb();
-  const idx = db.kayitlar.findIndex(r => r.id === req.params.id);
-  if (idx === -1) return res.status(404).json({ error: 'Kayıt bulunamadı.' });
+app.put('/api/kayitlar/:id', authMiddleware, async (req, res) => {
+  try {
+    const existing = await store.getKayitById(req.params.id);
+    if (!existing) return res.status(404).json({ error: 'Kayıt bulunamadı.' });
 
-  const existing = db.kayitlar[idx];
-  if (!isAdmin(req.user) && existing.kurum !== req.user.kurum) {
-    return res.status(403).json({ error: 'Başka bir kuruma ait kaydı düzenleyemezsiniz.' });
+    if (!isAdmin(req.user) && existing.kurum !== req.user.kurum) {
+      return res.status(403).json({ error: 'Başka bir kuruma ait kaydı düzenleyemezsiniz.' });
+    }
+
+    const updates = pickRecordFields(req.body || {});
+    const updated = await store.updateKayit(req.params.id, updates);
+    res.json(updated);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
-
-  const updates = pickRecordFields(req.body || {});
-  db.kayitlar[idx] = { ...existing, ...updates, updated_at: new Date().toISOString() };
-  saveDb(db);
-  res.json(db.kayitlar[idx]);
 });
 
-app.delete('/api/kayitlar/:id', authMiddleware, (req, res) => {
-  const db = loadDb();
-  const idx = db.kayitlar.findIndex(r => r.id === req.params.id);
-  if (idx === -1) return res.status(404).json({ error: 'Kayıt bulunamadı.' });
+app.delete('/api/kayitlar/:id', authMiddleware, async (req, res) => {
+  try {
+    const existing = await store.getKayitById(req.params.id);
+    if (!existing) return res.status(404).json({ error: 'Kayıt bulunamadı.' });
 
-  if (!isAdmin(req.user) && db.kayitlar[idx].kurum !== req.user.kurum) {
-    return res.status(403).json({ error: 'Başka bir kuruma ait kaydı silemezsiniz.' });
+    if (!isAdmin(req.user) && existing.kurum !== req.user.kurum) {
+      return res.status(403).json({ error: 'Başka bir kuruma ait kaydı silemezsiniz.' });
+    }
+
+    await store.deleteKayit(req.params.id);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
-
-  db.kayitlar.splice(idx, 1);
-  saveDb(db);
-  res.json({ success: true });
 });
 
 // ==================== İSTEKLER ====================
 
-app.get('/api/istekler', authMiddleware, (req, res) => {
-  const db = loadDb();
-  const admin = isAdmin(req.user);
-  let list = db.istekler;
-
-  if (!admin) {
-    list = list.filter(i => i.kurum === req.user.kurum);
-  } else if (req.query.kurum && VALID_KURUM_KEYS.includes(req.query.kurum)) {
-    list = list.filter(i => i.kurum === req.query.kurum);
+app.get('/api/istekler', authMiddleware, async (req, res) => {
+  try {
+    const admin = isAdmin(req.user);
+    let kurum = null;
+    if (!admin) {
+      kurum = req.user.kurum;
+    } else if (req.query.kurum && VALID_KURUM_KEYS.includes(req.query.kurum)) {
+      kurum = req.query.kurum;
+    }
+    const list = await store.listIstekler({ kurum, durum: req.query.durum });
+    res.json(list);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
-
-  if (req.query.durum && req.query.durum !== 'all') {
-    list = list.filter(i => i.durum === req.query.durum);
-  }
-
-  list = [...list].sort((a, b) => new Date(b.created_at) - new Date(a.created_at));
-  res.json(list);
 });
 
-app.post('/api/istekler', authMiddleware, (req, res) => {
-  const { istek_turu, konu, aciklama, ilgili_kisi, kayit_id, kurum } = req.body || {};
-  if (!konu || !String(konu).trim()) {
-    return res.status(400).json({ error: 'İstek konusu zorunludur.' });
+app.post('/api/istekler', authMiddleware, async (req, res) => {
+  try {
+    const { istek_turu, konu, aciklama, ilgili_kisi, kayit_id, kurum } = req.body || {};
+    if (!konu || !String(konu).trim()) {
+      return res.status(400).json({ error: 'İstek konusu zorunludur.' });
+    }
+
+    const admin = isAdmin(req.user);
+    const targetKurum = admin && VALID_KURUM_KEYS.includes(kurum) ? kurum : req.user.kurum;
+    if (!VALID_KURUM_KEYS.includes(targetKurum)) {
+      return res.status(400).json({ error: 'Geçerli bir kurum seçilmelidir.' });
+    }
+
+    const item = await store.insertIstek({
+      id: uuidv4(),
+      kurum: targetKurum,
+      kayit_id: kayit_id || null,
+      istek_turu: String(istek_turu || 'Genel Talep').trim(),
+      konu: String(konu).trim(),
+      aciklama: String(aciklama || '').trim(),
+      ilgili_kisi: String(ilgili_kisi || '').trim(),
+      durum: 'beklemede',
+      admin_notu: '',
+      gonderen_id: req.user.id,
+      gonderen_ad: req.user.name || req.user.username,
+      yanitlayan: '',
+      yanit_tarihi: null,
+      created_at: new Date().toISOString()
+    });
+
+    res.json(item);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
-
-  const admin = isAdmin(req.user);
-  const targetKurum = admin && VALID_KURUM_KEYS.includes(kurum) ? kurum : req.user.kurum;
-  if (!VALID_KURUM_KEYS.includes(targetKurum)) {
-    return res.status(400).json({ error: 'Geçerli bir kurum seçilmelidir.' });
-  }
-
-  const db = loadDb();
-  const item = {
-    id: uuidv4(),
-    kurum: targetKurum,
-    kayit_id: kayit_id || null,
-    istek_turu: String(istek_turu || 'Genel Talep').trim(),
-    konu: String(konu).trim(),
-    aciklama: String(aciklama || '').trim(),
-    ilgili_kisi: String(ilgili_kisi || '').trim(),
-    durum: 'beklemede',
-    admin_notu: '',
-    gonderen_id: req.user.id,
-    gonderen_ad: req.user.name || req.user.username,
-    yanitlayan: '',
-    yanit_tarihi: null,
-    created_at: new Date().toISOString()
-  };
-
-  db.istekler.push(item);
-  saveDb(db);
-  res.json(item);
 });
 
-app.put('/api/istekler/:id', authMiddleware, (req, res) => {
-  if (!isAdmin(req.user)) {
-    return res.status(403).json({ error: 'İstekleri yalnızca admin yanıtlayabilir.' });
-  }
-  const db = loadDb();
-  const idx = db.istekler.findIndex(i => i.id === req.params.id);
-  if (idx === -1) return res.status(404).json({ error: 'İstek bulunamadı.' });
+app.put('/api/istekler/:id', authMiddleware, async (req, res) => {
+  try {
+    if (!isAdmin(req.user)) {
+      return res.status(403).json({ error: 'İstekleri yalnızca admin yanıtlayabilir.' });
+    }
+    const existing = await store.getIstekById(req.params.id);
+    if (!existing) return res.status(404).json({ error: 'İstek bulunamadı.' });
 
-  const allowed = ['beklemede', 'inceleniyor', 'onaylandi', 'reddedildi', 'tamamlandi'];
-  if (req.body.durum && !allowed.includes(req.body.durum)) {
-    return res.status(400).json({ error: 'Geçersiz durum.' });
-  }
+    const allowed = ['beklemede', 'inceleniyor', 'onaylandi', 'reddedildi', 'tamamlandi'];
+    if (req.body.durum && !allowed.includes(req.body.durum)) {
+      return res.status(400).json({ error: 'Geçersiz durum.' });
+    }
 
-  db.istekler[idx] = {
-    ...db.istekler[idx],
-    durum: req.body.durum || db.istekler[idx].durum,
-    admin_notu: req.body.admin_notu !== undefined ? String(req.body.admin_notu).trim() : db.istekler[idx].admin_notu,
-    yanitlayan: req.user.name || req.user.username,
-    yanit_tarihi: new Date().toISOString()
-  };
-  saveDb(db);
-  res.json(db.istekler[idx]);
+    const updated = await store.updateIstek(req.params.id, {
+      durum: req.body.durum || existing.durum,
+      admin_notu: req.body.admin_notu !== undefined ? String(req.body.admin_notu).trim() : existing.admin_notu,
+      yanitlayan: req.user.name || req.user.username,
+      yanit_tarihi: new Date().toISOString()
+    });
+    res.json(updated);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
+  }
 });
 
-app.delete('/api/istekler/:id', authMiddleware, (req, res) => {
-  const db = loadDb();
-  const idx = db.istekler.findIndex(i => i.id === req.params.id);
-  if (idx === -1) return res.status(404).json({ error: 'İstek bulunamadı.' });
+app.delete('/api/istekler/:id', authMiddleware, async (req, res) => {
+  try {
+    const existing = await store.getIstekById(req.params.id);
+    if (!existing) return res.status(404).json({ error: 'İstek bulunamadı.' });
 
-  const item = db.istekler[idx];
-  if (!isAdmin(req.user) && (item.gonderen_id !== req.user.id || item.durum !== 'beklemede')) {
-    return res.status(403).json({ error: 'Yalnızca beklemedeki kendi isteğinizi silebilirsiniz.' });
+    if (!isAdmin(req.user) && (existing.gonderen_id !== req.user.id || existing.durum !== 'beklemede')) {
+      return res.status(403).json({ error: 'Yalnızca beklemedeki kendi isteğinizi silebilirsiniz.' });
+    }
+
+    await store.deleteIstek(req.params.id);
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
-
-  db.istekler.splice(idx, 1);
-  saveDb(db);
-  res.json({ success: true });
 });
 
 // ==================== KULLANICILAR (ADMIN) ====================
 
-app.get('/api/users', authMiddleware, (req, res) => {
-  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Yetkisiz erişim.' });
-  const db = loadDb();
-  res.json(db.users.map(({ password, ...u }) => u));
-});
-
-app.post('/api/users', authMiddleware, (req, res) => {
-  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Yetkisiz erişim.' });
-  const { username, password, name, role, kurum } = req.body || {};
-  if (!username || !password || !name) {
-    return res.status(400).json({ error: 'Ad, kullanıcı adı ve şifre zorunludur.' });
+app.get('/api/users', authMiddleware, async (req, res) => {
+  try {
+    if (!isAdmin(req.user)) return res.status(403).json({ error: 'Yetkisiz erişim.' });
+    res.json(await store.listUsers());
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
-  const db = loadDb();
-  if (db.users.some(u => u.username.toLowerCase() === String(username).trim().toLowerCase())) {
-    return res.status(400).json({ error: 'Bu kullanıcı adı zaten kayıtlı.' });
+});
+
+app.post('/api/users', authMiddleware, async (req, res) => {
+  try {
+    if (!isAdmin(req.user)) return res.status(403).json({ error: 'Yetkisiz erişim.' });
+    const { username, password, name, role, kurum } = req.body || {};
+    if (!username || !password || !name) {
+      return res.status(400).json({ error: 'Ad, kullanıcı adı ve şifre zorunludur.' });
+    }
+    const dup = await store.findUserByUsername(username);
+    if (dup) return res.status(400).json({ error: 'Bu kullanıcı adı zaten kayıtlı.' });
+
+    const finalRole = role === 'admin' ? 'admin' : 'user';
+    const finalKurum = finalRole === 'admin' ? 'all' : (VALID_KURUM_KEYS.includes(kurum) ? kurum : 'emniyet_zabita');
+
+    const safe = await store.createUser({
+      id: uuidv4(),
+      username: String(username).trim(),
+      password: bcrypt.hashSync(password, 10),
+      name: String(name).trim(),
+      role: finalRole,
+      kurum: finalKurum,
+      created_at: new Date().toISOString()
+    });
+    res.json(safe);
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
-  const finalRole = role === 'admin' ? 'admin' : 'user';
-  const finalKurum = finalRole === 'admin' ? 'all' : (VALID_KURUM_KEYS.includes(kurum) ? kurum : 'emniyet_zabita');
-
-  const newUser = {
-    id: uuidv4(),
-    username: String(username).trim(),
-    password: bcrypt.hashSync(password, 10),
-    name: String(name).trim(),
-    role: finalRole,
-    kurum: finalKurum,
-    created_at: new Date().toISOString()
-  };
-  db.users.push(newUser);
-  saveDb(db);
-  const { password: _, ...safe } = newUser;
-  res.json(safe);
 });
 
-app.delete('/api/users/:id', authMiddleware, (req, res) => {
-  if (!isAdmin(req.user)) return res.status(403).json({ error: 'Yetkisiz erişim.' });
-  if (req.params.id === req.user.id || req.params.id === 'usr-admin') {
-    return res.status(400).json({ error: 'Ana admin hesabı silinemez.' });
+app.delete('/api/users/:id', authMiddleware, async (req, res) => {
+  try {
+    if (!isAdmin(req.user)) return res.status(403).json({ error: 'Yetkisiz erişim.' });
+    if (req.params.id === req.user.id || req.params.id === 'usr-admin') {
+      return res.status(400).json({ error: 'Ana admin hesabı silinemez.' });
+    }
+    const ok = await store.deleteUser(req.params.id);
+    if (!ok) return res.status(404).json({ error: 'Kullanıcı bulunamadı.' });
+    res.json({ success: true });
+  } catch (err) {
+    res.status(500).json({ error: err.message });
   }
-  const db = loadDb();
-  const idx = db.users.findIndex(u => u.id === req.params.id);
-  if (idx === -1) return res.status(404).json({ error: 'Kullanıcı bulunamadı.' });
-  db.users.splice(idx, 1);
-  saveDb(db);
-  res.json({ success: true });
 });
 
-app.get('/health', (req, res) => res.json({ ok: true }));
+app.get('/health', (req, res) => res.json({ ok: true, storage: store.usePostgres ? 'postgres' : 'json' }));
 
-app.listen(PORT, () => {
-  console.log(`Kurumlar Arası Takip Sistemi http://localhost:${PORT} adresinde çalışıyor.`);
-});
+store.initStore()
+  .then(() => {
+    app.listen(PORT, () => {
+      console.log(`Kurumlar Arası Takip Sistemi http://localhost:${PORT} adresinde çalışıyor.`);
+    });
+  })
+  .catch((err) => {
+    console.error('Veritabanı başlatılamadı:', err);
+    process.exit(1);
+  });
