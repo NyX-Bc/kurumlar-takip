@@ -12,7 +12,7 @@
   <!-- LOGIN SCREEN -->
   <div id="loginScreen" class="login-screen" style="display:none;">
     <div class="login-card">
-      <h1>🏛️ Kurumlar Arası Takip</h1>
+      <h1>Kurumlar Arası Takip</h1>
       <p class="sub">Kurum veri girişi ve yönetici istek takip paneline giriş yapın.</p>
       <div id="loginErr" class="login-err"></div>
       <form id="loginForm">
@@ -33,10 +33,10 @@
   <div id="appScreen" style="display:none;">
     <header class="app-header">
       <div class="brand">
-        <div class="brand-badge">🏛️</div>
+        <div class="brand-badge" style="font-size:13px; font-weight:800; letter-spacing:0.04em;">KT</div>
         <div>
           <div class="brand-title">Kurumlar Arası Takip</div>
-          <div class="brand-sub">Kurum bazlı veri girişi & istek yönetimi</div>
+          <div class="brand-sub">Kurum bazlı veri girişi ve istek yönetimi</div>
         </div>
       </div>
       <div class="header-right">
@@ -46,14 +46,12 @@
     </header>
 
     <main class="container">
-      <div id="roleBanner" class="role-banner user-mode"></div>
-
       <div class="view-tabs">
-        <button class="view-tab active" data-view="kayitlar">📋 Veri Girişi & Kayıtlar</button>
+        <button class="view-tab active" data-view="kayitlar">Veri Girişi &amp; Kayıtlar</button>
         <button class="view-tab" data-view="istekler">
-          📩 İstekler / Talepler <span class="pill-badge" id="pendingBadge" style="display:none;">0</span>
+          İstekler / Talepler <span class="pill-badge" id="pendingBadge" style="display:none;">0</span>
         </button>
-        <button class="view-tab" data-view="kullanicilar" id="usersTabBtn" style="display:none;">👥 Kullanıcılar</button>
+        <button class="view-tab" data-view="kullanicilar" id="usersTabBtn" style="display:none;">Kullanıcılar</button>
       </div>
 
       <!-- TAB 1: VERİ GİRİŞİ & KAYITLAR -->
@@ -67,13 +65,13 @@
               <h2 class="card-title" id="activeKurumTitle">-</h2>
               <p class="card-sub">Bu kuruma ait taslak satırları doldurun. Kaydet düğmesi satırı sisteme ekler.</p>
             </div>
-            <button class="btn btn-amber" id="openReqBtn">📩 Admine İstek Gönder</button>
+            <button class="btn btn-amber" id="openReqBtn">Admine İstek Gönder</button>
           </div>
 
           <div class="btn-row">
             <button class="btn btn-blue" id="addRowBtn">+ Satır ekle</button>
-            <button class="btn btn-green" id="saveAllBtn">💾 Tüm Taslakları Kaydet</button>
-            <button class="btn btn-outline" id="excelBtn">📊 Excel (.xlsx) İndir</button>
+            <button class="btn btn-green" id="saveAllBtn">Tüm Taslakları Kaydet</button>
+            <button class="btn btn-outline" id="excelBtn">Excel (.xlsx) İndir</button>
           </div>
 
           <div class="sheet-wrap">
@@ -97,7 +95,7 @@
           </div>
           <div class="filter-row">
             <input type="text" id="recordSearch" placeholder="Ad soyad, TC, adres veya işlem ara..." style="flex:1; min-width:220px;">
-            <button class="btn btn-outline" id="refreshRecordsBtn">🔄 Yenile</button>
+            <button class="btn btn-outline" id="refreshRecordsBtn">Yenile</button>
           </div>
           <div class="sheet-wrap">
             <table class="sheet-table">
@@ -128,7 +126,7 @@
               <option value="reddedildi">Reddedildi</option>
               <option value="tamamlandi">Tamamlandı</option>
             </select>
-            <button class="btn btn-outline" id="refreshReqsBtn">🔄 Yenile</button>
+            <button class="btn btn-outline" id="refreshReqsBtn">Yenile</button>
           </div>
           <div id="requestsList"></div>
         </div>
@@ -139,7 +137,7 @@
         <div class="card">
           <div class="card-head">
             <div>
-              <h2 class="card-title">Kullanıcı Yönetimi (Admin)</h2>
+              <h2 class="card-title">Kullanıcı Yönetimi</h2>
               <p class="card-sub">Kurumlar için yeni kullanıcı hesabı oluşturun veya mevcut kullanıcıları yönetin.</p>
             </div>
             <button class="btn btn-blue" id="openUserModalBtn">+ Yeni Kullanıcı</button>
@@ -167,7 +165,7 @@
   <div class="modal-overlay" id="reqModal">
     <div class="modal-box">
       <div class="modal-head">
-        <h3>📩 Admine İstek Gönder</h3>
+        <h3>Admine İstek Gönder</h3>
         <button class="modal-close" data-close="reqModal">&times;</button>
       </div>
       <form id="reqForm">
@@ -210,7 +208,7 @@
   <div class="modal-overlay" id="replyModal">
     <div class="modal-box">
       <div class="modal-head">
-        <h3>🛡️ İsteği Yanıtla</h3>
+        <h3>İsteği Yanıtla</h3>
         <button class="modal-close" data-close="replyModal">&times;</button>
       </div>
       <form id="replyForm">
@@ -242,7 +240,7 @@
   <div class="modal-overlay" id="editModal">
     <div class="modal-box">
       <div class="modal-head">
-        <h3>✏️ Kaydı Düzenle</h3>
+        <h3>Kaydı Düzenle</h3>
         <button class="modal-close" data-close="editModal">&times;</button>
       </div>
       <form id="editForm">
@@ -260,7 +258,7 @@
   <div class="modal-overlay" id="userModal">
     <div class="modal-box">
       <div class="modal-head">
-        <h3>👤 Yeni Kullanıcı Ekle</h3>
+        <h3>Yeni Kullanıcı Ekle</h3>
         <button class="modal-close" data-close="userModal">&times;</button>
       </div>
       <form id="userForm">

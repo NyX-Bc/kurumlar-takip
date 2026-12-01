@@ -170,14 +170,11 @@ async function startApp() {
 
     const pill = document.getElementById('headerUserPill');
     pill.textContent = meta.isAdmin
-      ? `🛡️ ${meta.user.name} (Admin)`
-      : `🏛️ ${meta.user.name} — ${getKurumName(meta.userKurum)}`;
+      ? `${meta.user.name} (Admin)`
+      : `${meta.user.name} - ${getKurumName(meta.userKurum)}`;
 
-    const banner = document.getElementById('roleBanner');
     if (meta.isAdmin) {
-      banner.className = 'role-banner admin-mode';
-      banner.innerHTML = '<strong>🛡️ Admin Görünümü:</strong> Tüm 4 kurumun kayıtlarını ve kullanıcılardan gelen tüm istekleri görüntüleyip yönetebilirsiniz.';
-      document.getElementById('kurumKicker').textContent = 'KURUM SEÇİN (TÜM KURUMLAR)';
+      document.getElementById('kurumKicker').textContent = 'KURUM SEÇİN';
       document.getElementById('istekSub').textContent = 'Tüm kurumlardan gelen istekler burada listelenir. Durum güncelleyip yanıt yazabilirsiniz.';
       document.getElementById('usersTabBtn').style.display = 'inline-flex';
 
@@ -192,8 +189,6 @@ async function startApp() {
       document.getElementById('uKurum').innerHTML =
         meta.allKurumlar.map(k => `<option value="${k.key}">${k.number}. ${esc(k.shortName)}</option>`).join('');
     } else {
-      banner.className = 'role-banner user-mode';
-      banner.innerHTML = `<strong>🏛️ Kurum Kullanıcı Görünümü (${esc(getKurumName(meta.userKurum))}):</strong> Yalnızca kendi kurumunuzun kayıtlarını ve admine gönderdiğiniz istekleri görürsünüz.`;
       document.getElementById('kurumKicker').textContent = 'KURUMUNUZ';
       document.getElementById('istekSub').textContent = 'Admine gönderdiğiniz istekleri ve admin yanıtlarını buradan takip edebilirsiniz.';
       document.getElementById('usersTabBtn').style.display = 'none';
@@ -276,7 +271,7 @@ function buildThead(fields, actionTitle) {
     <tr>
       <th class="col" style="width:42px;">#</th>
       ${fields.map(f => `<th class="col">${esc(f.label)}${f.required ? ' *' : ''}</th>`).join('')}
-      <th class="col" style="width:115px;">İşlem</th>
+      <th class="col" style="width:150px;">İşlem</th>
     </tr>
   `;
 }
@@ -305,8 +300,8 @@ function renderDraftSection() {
         </td>
       `).join('')}
       <td style="white-space:nowrap;">
-        <button class="icon-btn" title="Kaydet" onclick="saveOneDraft(${idx})">💾</button>
-        <button class="icon-btn del" title="Sil" onclick="removeDraft(${idx})">🗑️</button>
+        <button class="btn btn-blue" style="padding:6px 10px; font-size:12px;" onclick="saveOneDraft(${idx})">Kaydet</button>
+        <button class="btn btn-outline" style="padding:6px 10px; font-size:12px; color:#dc2626;" onclick="removeDraft(${idx})">Sil</button>
       </td>
     </tr>
   `).join('');
@@ -387,9 +382,9 @@ function renderSavedTable() {
       <td style="color:#64748b; font-weight:600;">${i + 1}</td>
       ${k.fields.map(f => `<td>${esc(r[f.key] || '-')}</td>`).join('')}
       <td style="white-space:nowrap;">
-        <button class="icon-btn" title="Düzenle" onclick="openEdit('${r.id}')">✏️</button>
-        <button class="icon-btn" title="İstek Gönder" onclick="openReqForRecord('${r.id}')">📩</button>
-        <button class="icon-btn del" title="Sil" onclick="delRecord('${r.id}')">🗑️</button>
+        <button class="btn btn-outline" style="padding:5px 9px; font-size:12px;" onclick="openEdit('${r.id}')">Düzenle</button>
+        <button class="btn btn-outline" style="padding:5px 9px; font-size:12px;" onclick="openReqForRecord('${r.id}')">İstek</button>
+        <button class="btn btn-outline" style="padding:5px 9px; font-size:12px; color:#dc2626;" onclick="delRecord('${r.id}')">Sil</button>
       </td>
     </tr>
   `).join('');
@@ -502,19 +497,19 @@ function renderRequests() {
             <strong style="margin-left:8px; font-size:15px;">${esc(r.konu)}</strong>
           </div>
           <div style="display:flex; gap:6px;">
-            ${meta.isAdmin ? `<button class="btn btn-blue" style="padding:6px 11px; font-size:12.5px;" onclick="openReply('${r.id}')">🛡️ Yanıtla</button>` : ''}
-            ${canDel ? `<button class="btn btn-outline" style="padding:6px 10px; font-size:12.5px; color:#dc2626;" onclick="delReq('${r.id}')">🗑️ Sil</button>` : ''}
+            ${meta.isAdmin ? `<button class="btn btn-blue" style="padding:6px 11px; font-size:12.5px;" onclick="openReply('${r.id}')">Yanıtla</button>` : ''}
+            ${canDel ? `<button class="btn btn-outline" style="padding:6px 10px; font-size:12.5px; color:#dc2626;" onclick="delReq('${r.id}')">Sil</button>` : ''}
           </div>
         </div>
         <div class="req-meta">
-          <span>🏛️ <strong>${esc(getKurumName(r.kurum))}</strong></span>
-          <span>🏷️ ${esc(r.istek_turu)}</span>
-          <span>👤 ${esc(r.gonderen_ad)}</span>
-          ${r.ilgili_kisi ? `<span>🧾 ${esc(r.ilgili_kisi)}</span>` : ''}
-          <span>🕒 ${fmtDate(r.created_at)}</span>
+          <span><strong>Kurum:</strong> ${esc(getKurumName(r.kurum))}</span>
+          <span><strong>Tür:</strong> ${esc(r.istek_turu)}</span>
+          <span><strong>Gönderen:</strong> ${esc(r.gonderen_ad)}</span>
+          ${r.ilgili_kisi ? `<span><strong>İlgili:</strong> ${esc(r.ilgili_kisi)}</span>` : ''}
+          <span><strong>Tarih:</strong> ${fmtDate(r.created_at)}</span>
         </div>
         ${r.aciklama ? `<div style="font-size:13.5px; color:#334155; white-space:pre-wrap;">${esc(r.aciklama)}</div>` : ''}
-        ${r.admin_notu ? `<div class="req-reply"><strong>Admin Yanıtı (${esc(r.yanitlayan || 'Admin')} — ${fmtDate(r.yanit_tarihi)}):</strong><br>${esc(r.admin_notu)}</div>` : ''}
+        ${r.admin_notu ? `<div class="req-reply"><strong>Admin Yanıtı (${esc(r.yanitlayan || 'Admin')} - ${fmtDate(r.yanit_tarihi)}):</strong><br>${esc(r.admin_notu)}</div>` : ''}
       </div>
     `;
   }).join('');
@@ -526,7 +521,7 @@ window.openReply = (id) => {
   document.getElementById('replyReqId').value = r.id;
   document.getElementById('replyStatus').value = r.durum;
   document.getElementById('replyNote').value = r.admin_notu || '';
-  document.getElementById('replySummary').innerHTML = `<strong>${esc(r.konu)}</strong><br><span style="color:#64748b;">${esc(getKurumName(r.kurum))} — ${esc(r.gonderen_ad)}</span>${r.aciklama ? `<div style="margin-top:6px;">${esc(r.aciklama)}</div>` : ''}`;
+  document.getElementById('replySummary').innerHTML = `<strong>${esc(r.konu)}</strong><br><span style="color:#64748b;">${esc(getKurumName(r.kurum))} - ${esc(r.gonderen_ad)}</span>${r.aciklama ? `<div style="margin-top:6px;">${esc(r.aciklama)}</div>` : ''}`;
   document.getElementById('replyModal').classList.add('show');
 };
 
@@ -570,7 +565,7 @@ function renderUsers() {
       <td><code>${esc(u.username)}</code></td>
       <td>${u.role === 'admin' ? '<span class="st-badge st-reddedildi">Admin</span>' : '<span class="st-badge st-onaylandi">Kullanıcı</span>'}</td>
       <td>${u.role === 'admin' ? 'Tüm Kurumlar' : esc(getKurumName(u.kurum))}</td>
-      <td>${u.id !== 'usr-admin' && u.id !== meta.user.id ? `<button class="icon-btn del" onclick="delUser('${u.id}')">🗑️</button>` : '-'}</td>
+      <td>${u.id !== 'usr-admin' && u.id !== meta.user.id ? `<button class="btn btn-outline" style="padding:5px 9px; font-size:12px; color:#dc2626;" onclick="delUser('${u.id}')">Sil</button>` : '-'}</td>
     </tr>
   `).join('');
 }
