@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Kurumlar Arası Takip Sistemi</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+</head>
+<body>
+
+  <!-- LOGIN SCREEN -->
+  <div id="loginScreen" class="login-screen" style="display:none;">
+    <div class="login-card">
+      <h1>🏛️ Kurumlar Arası Takip</h1>
+      <p class="sub">Kurum veri girişi ve yönetici istek takip paneline giriş yapın.</p>
+      <div id="loginErr" class="login-err"></div>
+      <form id="loginForm">
+        <div class="field">
+          <label>Kullanıcı Adı</label>
+          <input type="text" id="loginUser" required autocomplete="username" placeholder="Örn: admin veya emniyet">
+        </div>
+        <div class="field">
+          <label>Şifre</label>
+          <input type="password" id="loginPass" required autocomplete="current-password" placeholder="Şifrenizi girin">
+        </div>
+        <button type="submit" class="btn btn-blue" style="width:100%; justify-content:center; padding:12px;" id="loginBtn">Giriş Yap</button>
+      </form>
+      <div class="demo-box">
+        <strong>Hazır Giriş Hesapları:</strong><br>
+        • <strong>Admin:</strong> <code>admin</code> / <code>admin123</code> (Tüm kurumlar + istekler)<br>
+        • <strong>Emniyet / Zabıta:</strong> <code>emniyet</code> / <code>123456</code><br>
+        • <strong>Aile ve Sosyal:</strong> <code>aile</code> / <code>123456</code><br>
+        • <strong>Sosyal Hizmetler:</strong> <code>sosyal</code> / <code>123456</code><br>
+        • <strong>Milli Eğitim:</strong> <code>meb</code> / <code>123456</code>
+      </div>
+    </div>
+  </div>
+
+  <!-- MAIN APP -->
+  <div id="appScreen" style="display:none;">
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-badge">🏛️</div>
+        <div>
+          <div class="brand-title">Kurumlar Arası Takip</div>
+          <div class="brand-sub">Kurum bazlı veri girişi & istek yönetimi</div>
+        </div>
+      </div>
+      <div class="header-right">
+        <span class="user-pill" id="headerUserPill">-</span>
+        <button class="btn btn-outline" id="logoutBtn" style="padding:7px 12px;">Çıkış</button>
+      </div>
+    </header>
+
+    <main class="container">
+      <div id="roleBanner" class="role-banner user-mode"></div>
+
+      <div class="view-tabs">
+        <button class="view-tab active" data-view="kayitlar">📋 Veri Girişi & Kayıtlar</button>
+        <button class="view-tab" data-view="istekler">
+          📩 İstekler / Talepler <span class="pill-badge" id="pendingBadge" style="display:none;">0</span>
+        </button>
+        <button class="view-tab" data-view="kullanicilar" id="usersTabBtn" style="display:none;">👥 Kullanıcılar</button>
+      </div>
+
+      <!-- TAB 1: VERİ GİRİŞİ & KAYITLAR -->
+      <section id="viewKayitlar">
+        <div class="kicker" id="kurumKicker">KURUM SEÇİN</div>
+        <div class="kurum-tabs" id="kurumTabs"></div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title" id="activeKurumTitle">-</h2>
+              <p class="card-sub">Bu kuruma ait taslak satırları doldurun. Kaydet düğmesi satırı sisteme ekler.</p>
+            </div>
+            <button class="btn btn-amber" id="openReqBtn">📩 Admine İstek Gönder</button>
+          </div>
+
+          <div class="btn-row">
+            <button class="btn btn-blue" id="addRowBtn">+ Satır ekle</button>
+            <button class="btn btn-green" id="saveAllBtn">💾 Tüm Taslakları Kaydet</button>
+            <button class="btn btn-outline" id="excelBtn">📊 Excel (.xlsx) İndir</button>
+          </div>
+
+          <div class="sheet-wrap">
+            <table class="sheet-table">
+              <thead id="draftThead"></thead>
+              <tbody id="draftTbody"></tbody>
+            </table>
+            <div class="sheet-footer">
+              <span id="draftCountText">0 taslak satır</span>
+              <span>Kaydetmeden önce bilgileri kontrol edin. Kaydedilen satır taslaktan kaldırılır ve aşağıdaki tabloya eklenir.</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h3 class="card-title" style="font-size:16.5px;">Kayıtlı Veriler (<span id="savedCount">0</span>)</h3>
+              <p class="card-sub" id="savedSub">Bu kuruma ait kayıtlı satırlar.</p>
+            </div>
+          </div>
+          <div class="filter-row">
+            <input type="text" id="recordSearch" placeholder="Ad soyad, TC, adres veya işlem ara..." style="flex:1; min-width:220px;">
+            <button class="btn btn-outline" id="refreshRecordsBtn">🔄 Yenile</button>
+          </div>
+          <div class="sheet-wrap">
+            <table class="sheet-table">
+              <thead id="savedThead"></thead>
+              <tbody id="savedTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: İSTEKLER / TALEPLER -->
+      <section id="viewIstekler" style="display:none;">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">İstekler / Talepler</h2>
+              <p class="card-sub" id="istekSub">Kullanıcı istekleri ve yönetici yanıtları.</p>
+            </div>
+            <button class="btn btn-blue" id="newReqBtn">+ Yeni İstek Gönder</button>
+          </div>
+          <div class="filter-row">
+            <select id="reqKurumFilter" style="display:none;"></select>
+            <select id="reqStatusFilter">
+              <option value="all">Tüm Durumlar</option>
+              <option value="beklemede">Beklemede</option>
+              <option value="inceleniyor">İnceleniyor</option>
+              <option value="onaylandi">Onaylandı</option>
+              <option value="reddedildi">Reddedildi</option>
+              <option value="tamamlandi">Tamamlandı</option>
+            </select>
+            <button class="btn btn-outline" id="refreshReqsBtn">🔄 Yenile</button>
+          </div>
+          <div id="requestsList"></div>
+        </div>
+      </section>
+
+      <!-- TAB 3: KULLANICILAR (ADMIN) -->
+      <section id="viewKullanicilar" style="display:none;">
+        <div class="card">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">Kullanıcı Yönetimi (Admin)</h2>
+              <p class="card-sub">Kurumlar için yeni kullanıcı hesabı oluşturun veya mevcut kullanıcıları yönetin.</p>
+            </div>
+            <button class="btn btn-blue" id="openUserModalBtn">+ Yeni Kullanıcı</button>
+          </div>
+          <div class="sheet-wrap">
+            <table class="sheet-table" style="min-width:650px;">
+              <thead>
+                <tr>
+                  <th class="col">Ad Soyad</th>
+                  <th class="col">Kullanıcı Adı</th>
+                  <th class="col">Rol</th>
+                  <th class="col">Kurum</th>
+                  <th class="col">İşlem</th>
+                </tr>
+              </thead>
+              <tbody id="usersTbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL: İstek Gönder -->
+  <div class="modal-overlay" id="reqModal">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3>📩 Admine İstek Gönder</h3>
+        <button class="modal-close" data-close="reqModal">&times;</button>
+      </div>
+      <form id="reqForm">
+        <div class="field" id="reqKurumWrap" style="display:none;">
+          <label>Kurum</label>
+          <select id="reqFormKurum"></select>
+        </div>
+        <div class="field">
+          <label>İstek Türü</label>
+          <select id="reqTuru">
+            <option value="Kayıt Güncelleme">Kayıt Güncelleme</option>
+            <option value="Kayıt Silme">Kayıt Silme</option>
+            <option value="Kurumlar Arası Yönlendirme">Kurumlar Arası Yönlendirme</option>
+            <option value="Onay / Destek Talebi">Onay / Destek Talebi</option>
+            <option value="Diğer">Diğer</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Konu *</label>
+          <input type="text" id="reqKonu" required placeholder="Örn: Kayıt düzeltme veya yönlendirme talebi">
+        </div>
+        <div class="field">
+          <label>İlgili Kişi (Ad Soyad / TC)</label>
+          <input type="text" id="reqIlgiliKisi" placeholder="Opsiyonel">
+        </div>
+        <div class="field">
+          <label>Açıklama</label>
+          <textarea id="reqAciklama" rows="4" placeholder="Detayları yazın..."></textarea>
+        </div>
+        <input type="hidden" id="reqKayitId">
+        <div style="display:flex; justify-content:flex-end; gap:8px;">
+          <button type="button" class="btn btn-outline" data-close="reqModal">İptal</button>
+          <button type="submit" class="btn btn-blue">Gönder</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Admin Yanıtla -->
+  <div class="modal-overlay" id="replyModal">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3>🛡️ İsteği Yanıtla</h3>
+        <button class="modal-close" data-close="replyModal">&times;</button>
+      </div>
+      <form id="replyForm">
+        <input type="hidden" id="replyReqId">
+        <div id="replySummary" style="background:#f8fafc; padding:12px; border-radius:10px; margin-bottom:14px; font-size:13px;"></div>
+        <div class="field">
+          <label>Durum</label>
+          <select id="replyStatus">
+            <option value="beklemede">Beklemede</option>
+            <option value="inceleniyor">İnceleniyor</option>
+            <option value="onaylandi">Onaylandı</option>
+            <option value="reddedildi">Reddedildi</option>
+            <option value="tamamlandi">Tamamlandı</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Admin Yanıtı / Notu</label>
+          <textarea id="replyNote" rows="4" placeholder="Kullanıcıya iletilecek yanıt..."></textarea>
+        </div>
+        <div style="display:flex; justify-content:flex-end; gap:8px;">
+          <button type="button" class="btn btn-outline" data-close="replyModal">İptal</button>
+          <button type="submit" class="btn btn-green">Kaydet</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Kayıt Düzenle -->
+  <div class="modal-overlay" id="editModal">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3>✏️ Kaydı Düzenle</h3>
+        <button class="modal-close" data-close="editModal">&times;</button>
+      </div>
+      <form id="editForm">
+        <input type="hidden" id="editId">
+        <div id="editFields"></div>
+        <div style="display:flex; justify-content:flex-end; gap:8px;">
+          <button type="button" class="btn btn-outline" data-close="editModal">İptal</button>
+          <button type="submit" class="btn btn-green">Güncelle</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: Yeni Kullanıcı (Admin) -->
+  <div class="modal-overlay" id="userModal">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3>👤 Yeni Kullanıcı Ekle</h3>
+        <button class="modal-close" data-close="userModal">&times;</button>
+      </div>
+      <form id="userForm">
+        <div class="field">
+          <label>Ad Soyad *</label>
+          <input type="text" id="uName" required>
+        </div>
+        <div class="field">
+          <label>Kullanıcı Adı *</label>
+          <input type="text" id="uUsername" required>
+        </div>
+        <div class="field">
+          <label>Şifre *</label>
+          <input type="password" id="uPassword" required>
+        </div>
+        <div class="field">
+          <label>Rol</label>
+          <select id="uRole">
+            <option value="user">Kurum Kullanıcısı</option>
+            <option value="admin">Admin (Tüm Yetkiler)</option>
+          </select>
+        </div>
+        <div class="field" id="uKurumWrap">
+          <label>Kurum</label>
+          <select id="uKurum"></select>
+        </div>
+        <div style="display:flex; justify-content:flex-end; gap:8px;">
+          <button type="button" class="btn btn-outline" data-close="userModal">İptal</button>
+          <button type="submit" class="btn btn-blue">Kullanıcı Oluştur</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
