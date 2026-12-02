@@ -456,6 +456,42 @@
     </div>
   </div>
 
+  <!-- MODAL: Anket Doldur (B-C-D-E) -->
+  <div class="modal-overlay" id="surveyModal">
+    <div class="modal-box" style="max-width:780px;">
+      <div class="modal-head">
+        <div>
+          <h3 style="margin:0;">Sokaktan Geleceğe Projesi - Değerlendirme Anketi</h3>
+          <div id="surveyPersonSubtitle" style="font-size:12.5px; color:#64748b; margin-top:3px;"></div>
+        </div>
+        <button class="modal-close" data-close="surveyModal">&times;</button>
+      </div>
+      <form id="surveyForm">
+        <div id="surveyBody"></div>
+        <div style="display:flex; justify-content:flex-end; gap:8px; flex-wrap:wrap; margin-top:14px;">
+          <button type="button" class="btn btn-outline" data-close="surveyModal">İptal</button>
+          <button type="submit" class="btn btn-blue" id="saveSurveyOnlyBtn">Anketi Kaydet</button>
+          <button type="button" class="btn btn-green" id="saveSurveyAndRowBtn" style="display:none;">Anketi ve Kişiyi Kaydet</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL: İçeriği Gör (CV / Dosya Kartı) -->
+  <div class="modal-overlay" id="cvModal">
+    <div class="modal-box" style="max-width:780px;">
+      <div class="modal-head">
+        <h3>Kişi Bilgi ve Değerlendirme Dosyası</h3>
+        <div style="display:flex; gap:8px; align-items:center;">
+          <button type="button" class="btn btn-outline" id="cvEditSurveyBtn" style="padding:6px 11px; font-size:12.5px; display:none;">Anketi Düzenle</button>
+          <button type="button" class="btn btn-blue" id="cvPrintBtn" style="padding:6px 11px; font-size:12.5px;">Yazdır / PDF</button>
+          <button class="modal-close" data-close="cvModal">&times;</button>
+        </div>
+      </div>
+      <div id="cvPrintArea"></div>
+    </div>
+  </div>
+
   <script src="app.js"></script>
 </body>
 </html>

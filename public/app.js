@@ -10,6 +10,70 @@ let draftsByKurum = {};
 let ageChartInstance = null;
 let kurumChartInstance = null;
 let titleDraftConfig = [];
+let surveyContext = null; // { mode: 'draft', idx } or { mode: 'saved', id }
+
+const SURVEY_SECTIONS = [
+  {
+    code: 'B',
+    title: 'B. OLAY VE TESPİT BİLGİLERİ',
+    questions: [
+      { key: 'q8', num: 8, text: 'Çocuğun tespit edildiği tarih ve yer' },
+      { key: 'q9', num: 9, text: 'Tespit edilme nedeni (dilencilik, sokakta çalışma, mendil satışı, araç camı silme vb.)' },
+      { key: 'q10', num: 10, text: 'Çocuğun yanında başka kişilerin bulunup bulunmadığı' },
+      { key: 'q11', num: 11, text: 'Çocuğun daha önce benzer olaylarda tespit edilip edilmediği' },
+      { key: 'q12', num: 12, text: 'Tekrarlayan olaylara ilişkin mevcut kayıtlar' }
+    ]
+  },
+  {
+    code: 'C',
+    title: 'C. EMNİYET BİRİMLERİNCE YAPILAN İŞLEMLER',
+    questions: [
+      { key: 'q13', num: 13, text: 'Çocuğun teslim alınmasının ardından yapılan işlemler' },
+      { key: 'q14', num: 14, text: 'Çocuğun ailesine ulaşılıp ulaşılmadığı' },
+      { key: 'q15', num: 15, text: 'Ailesine teslim edilip edilmediği; edilmişse teslim tarihi ve şekli' },
+      { key: 'q16', num: 16, text: 'Çocuk hakkında tutanak veya başka bir kayıt düzenlenip düzenlenmediği' },
+      { key: 'q17', num: 17, text: 'Çocuğun güvenliğini tehdit eden herhangi bir durum tespit edilip edilmediği' },
+      { key: 'q18', num: 18, text: 'Çocuğun yeniden sokakta bulunmasını önlemeye yönelik herhangi bir işlem veya takip yapılıp yapılmadığı' }
+    ]
+  },
+  {
+    code: 'D',
+    title: 'D. ADLİ VE İDARİ BİLDİRİMLER',
+    questions: [
+      { key: 'q19', num: 19, text: 'Olayla ilgili Cumhuriyet Başsavcılığına bildirim yapılıp yapılmadığı' },
+      { key: 'q20', num: 20, text: 'Bildirim yapılmışsa tarih ve ilgili işlem bilgisi' },
+      { key: 'q21', num: 21, text: 'Çocuk hakkında adli veya idari süreç başlatılıp başlatılmadığı' },
+      { key: 'q22', num: 22, text: 'Çocuğun korunması amacıyla ilgili kurumlara bildirim veya yönlendirme yapılıp yapılmadığı' },
+      { key: 'q23', num: 23, text: 'Aile, çocuk veya çocuğu çalıştırdığı değerlendirilen kişiler hakkında herhangi bir işlem yapılıp yapılmadığı' }
+    ]
+  },
+  {
+    code: 'E',
+    title: 'E. KURUMSAL YÖNLENDİRME VE TAKİP',
+    questions: [
+      { key: 'q24', num: 24, text: 'Çocuğun tekrar sokakta tespit edilmesi hâlinde yürütülen işlemler' },
+      { key: 'q25', num: 25, text: 'Proje kapsamında ilgili kurumların değerlendirmesine sunulmasında fayda görülen diğer hususlar' }
+    ]
+  }
+];
+
+const TOTAL_SURVEY_QUESTIONS = SURVEY_SECTIONS.reduce((sum, s) => sum + s.questions.length, 0);
+
+function countFilledSurvey(anket) {
+  if (!anket || typeof anket !== 'object') return 0;
+  return Object.values(anket).filter(v => String(v || '').trim().length > 0).length;
+}
+
+function calcAgeClient(dob) {
+  if (!dob) return null;
+  const d = new Date(dob);
+  if (Number.isNaN(d.getTime())) return null;
+  const now = new Date();
+  let age = now.getFullYear() - d.getFullYear();
+  const m = now.getMonth() - d.getMonth();
+  if (m < 0 || (m === 0 && now.getDate() < d.getDate())) age--;
+  return (age >= 0 && age <= 120) ? age : null;
+}
 
 const STATUS_LABELS = {
   beklemede: 'Beklemede',
@@ -165,6 +229,14 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('editTitlesBtn').addEventListener('click', openTitlesModal);
   document.getElementById('titleKurumSelect').addEventListener('change', renderTitlesEditorForSelected);
   document.getElementById('titlesForm').addEventListener('submit', saveTitles);
+
+  // Survey & CV Viewer
+  document.getElementById('surveyForm').addEventListener('submit', (e) => {
+    e.preventDefault();
+    handleSaveSurvey(false);
+  });
+  document.getElementById('saveSurveyAndRowBtn').addEventListener('click', () => handleSaveSurvey(true));
+  document.getElementById('cvPrintBtn').addEventListener('click', () => window.print());
 
   // Logs
   document.getElementById('refreshLogsBtn').addEventListener('click', loadLogs);
@@ -338,7 +410,13 @@ function renderDraftSection() {
     return;
   }
 
-  tbody.innerHTML = drafts.map((row, idx) => `
+  const isEmniyet = activeKurumKey === 'emniyet_zabita';
+  tbody.innerHTML = drafts.map((row, idx) => {
+    const filledCnt = countFilledSurvey(row.anket);
+    const surveyBtn = isEmniyet
+      ? `<button class="btn ${filledCnt > 0 ? 'btn-green' : 'btn-amber'}" style="padding:6px 10px; font-size:12px;" onclick="openDraftSurvey(${idx})">${filledCnt > 0 ? `Anket (${filledCnt}/${TOTAL_SURVEY_QUESTIONS})` : 'Anketi Doldur'}</button>`
+      : '';
+    return `
     <tr>
       <td style="font-weight:700; color:#475569;">${idx + 1}</td>
       ${k.fields.map(f => `
@@ -348,11 +426,13 @@ function renderDraftSection() {
         </td>
       `).join('')}
       <td style="white-space:nowrap;">
+        ${surveyBtn}
         <button class="btn btn-blue" style="padding:6px 10px; font-size:12px;" onclick="saveOneDraft(${idx})">Kaydet</button>
         <button class="btn btn-outline" style="padding:6px 10px; font-size:12px; color:#dc2626;" onclick="removeDraft(${idx})">Sil</button>
       </td>
     </tr>
-  `).join('');
+  `;
+  }).join('');
 
   tbody.querySelectorAll('.sheet-input').forEach(inp => {
     inp.addEventListener('input', (e) => {
@@ -430,6 +510,7 @@ function renderSavedTable() {
       <td style="color:#64748b; font-weight:600;">${i + 1}</td>
       ${k.fields.map(f => `<td>${esc(r[f.key] || '-')}</td>`).join('')}
       <td style="white-space:nowrap;">
+        <button class="btn btn-blue" style="padding:5px 9px; font-size:12px;" onclick="openCvModal('${r.id}')">İçeriği Gör</button>
         <button class="btn btn-outline" style="padding:5px 9px; font-size:12px;" onclick="openEdit('${r.id}')">Düzenle</button>
         <button class="btn btn-outline" style="padding:5px 9px; font-size:12px;" onclick="openReqForRecord('${r.id}')">İstek</button>
         <button class="btn btn-outline" style="padding:5px 9px; font-size:12px; color:#dc2626;" onclick="delRecord('${r.id}')">Sil</button>
@@ -437,6 +518,180 @@ function renderSavedTable() {
     </tr>
   `).join('');
 }
+
+// ==================== ANKET (B-C-D-E) & CV DOSYA GÖRÜNÜMÜ ====================
+
+function renderSurveyModalBody(existingAnket = {}) {
+  document.getElementById('surveyBody').innerHTML = SURVEY_SECTIONS.map(sec => `
+    <div class="survey-section">
+      <div class="survey-section-title">${esc(sec.title)}</div>
+      ${sec.questions.map(q => `
+        <div class="survey-item">
+          <label class="survey-q" for="sv_${q.key}">${q.num}. ${esc(q.text)}</label>
+          <input class="survey-input" id="sv_${q.key}" name="${q.key}" type="text" placeholder="Kısa cevap yazın..." value="${esc(existingAnket[q.key] || '')}">
+        </div>
+      `).join('')}
+    </div>
+  `).join('');
+}
+
+function collectSurveyAnswers() {
+  const result = {};
+  document.querySelectorAll('#surveyBody .survey-input').forEach(inp => {
+    const val = inp.value.trim();
+    if (val) result[inp.name] = val;
+  });
+  return result;
+}
+
+window.openDraftSurvey = (idx) => {
+  const row = draftsByKurum[activeKurumKey]?.[idx];
+  if (!row) return;
+  surveyContext = { mode: 'draft', idx };
+  document.getElementById('surveyPersonSubtitle').textContent = row.ad_soyad
+    ? `Kişi: ${row.ad_soyad} (Taslak Satır #${idx + 1})`
+    : `Taslak Satır #${idx + 1}`;
+  document.getElementById('saveSurveyAndRowBtn').style.display = 'inline-flex';
+  renderSurveyModalBody(row.anket || {});
+  document.getElementById('surveyModal').classList.add('show');
+};
+
+window.openSavedSurvey = (id) => {
+  const rec = allRecords.find(r => r.id === id);
+  if (!rec) return;
+  surveyContext = { mode: 'saved', id };
+  document.getElementById('surveyPersonSubtitle').textContent = `Kayıtlı Kişi: ${rec.ad_soyad}${rec.tc ? ` (TC: ${rec.tc})` : ''}`;
+  document.getElementById('saveSurveyAndRowBtn').style.display = 'none';
+  renderSurveyModalBody(rec.anket || {});
+  document.getElementById('surveyModal').classList.add('show');
+};
+
+async function handleSaveSurvey(alsoSavePerson) {
+  if (!surveyContext) return;
+  const answers = collectSurveyAnswers();
+
+  if (surveyContext.mode === 'draft') {
+    const idx = surveyContext.idx;
+    const row = draftsByKurum[activeKurumKey]?.[idx];
+    if (!row) return;
+    row.anket = answers;
+    document.getElementById('surveyModal').classList.remove('show');
+    renderDraftSection();
+
+    if (alsoSavePerson) {
+      if (!row.ad_soyad || !row.ad_soyad.trim()) {
+        showToast('Anket taslağa eklendi. Kişiyi kaydetmek için Ad Soyad alanını doldurun.', 'error');
+        return;
+      }
+      await window.saveOneDraft(idx);
+    } else {
+      showToast('Anket taslak satıra kaydedildi. Şimdi satırdaki Kaydet düğmesine basabilirsiniz.');
+    }
+    return;
+  }
+
+  if (surveyContext.mode === 'saved') {
+    try {
+      await api(`/kayitlar/${surveyContext.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ anket: answers })
+      });
+      document.getElementById('surveyModal').classList.remove('show');
+      showToast('Anket bilgileri güncellendi.');
+      await loadRecords();
+      if (document.getElementById('cvModal').classList.contains('show')) {
+        window.openCvModal(surveyContext.id);
+      }
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  }
+}
+
+window.openCvModal = (id) => {
+  const rec = allRecords.find(r => r.id === id);
+  if (!rec) return;
+  const k = getKurum(rec.kurum);
+  const age = calcAgeClient(rec.dogum_tarihi);
+  const initials = String(rec.ad_soyad || '?')
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map(w => w[0]?.toUpperCase() || '')
+    .join('');
+
+  const editSurveyBtn = document.getElementById('cvEditSurveyBtn');
+  if (rec.kurum === 'emniyet_zabita') {
+    editSurveyBtn.style.display = 'inline-flex';
+    editSurveyBtn.onclick = () => window.openSavedSurvey(rec.id);
+  } else {
+    editSurveyBtn.style.display = 'none';
+  }
+
+  const anket = (rec.anket && typeof rec.anket === 'object') ? rec.anket : {};
+  const showSurvey = rec.kurum === 'emniyet_zabita' || countFilledSurvey(anket) > 0;
+
+  const personalHtml = `
+    <div class="cv-section">
+      <div class="cv-section-title">A. ÇOCUĞUN KİMLİK, İLETİŞİM VE İŞLEM BİLGİLERİ</div>
+      <div class="cv-grid">
+        ${k.fields.map(f => {
+          let val = rec[f.key] || '-';
+          if (f.key === 'dogum_tarihi' && rec.dogum_tarihi && age !== null) {
+            val = `${rec.dogum_tarihi} (${age} yaş)`;
+          }
+          return `
+            <div>
+              <div class="cv-field-label">${esc(f.label)}</div>
+              <div class="cv-field-val">${esc(val)}</div>
+            </div>
+          `;
+        }).join('')}
+        <div>
+          <div class="cv-field-label">Kaydeden</div>
+          <div class="cv-field-val">${esc(rec.created_by || '-')}</div>
+        </div>
+        <div>
+          <div class="cv-field-label">Kayıt Tarihi</div>
+          <div class="cv-field-val">${fmtDate(rec.created_at)}</div>
+        </div>
+      </div>
+    </div>
+  `;
+
+  const surveyHtml = showSurvey
+    ? SURVEY_SECTIONS.map(sec => `
+        <div class="cv-section">
+          <div class="cv-section-title">${esc(sec.title)}</div>
+          ${sec.questions.map(q => `
+            <div class="cv-qa-item">
+              <div class="cv-qa-q">${q.num}. ${esc(q.text)}</div>
+              <div class="cv-qa-a">${esc(anket[q.key] || '-')}</div>
+            </div>
+          `).join('')}
+        </div>
+      `).join('')
+    : '';
+
+  document.getElementById('cvPrintArea').innerHTML = `
+    <div class="cv-header">
+      <div class="cv-avatar">${esc(initials || '?')}</div>
+      <div>
+        <div class="cv-name">${esc(rec.ad_soyad)}</div>
+        <div class="cv-meta-row">
+          <span>Kurum: <strong>${esc(k.shortName)}</strong></span>
+          ${rec.tc ? `<span>TC: <strong>${esc(rec.tc)}</strong></span>` : ''}
+          ${age !== null ? `<span>Yaş: <strong>${age}</strong></span>` : ''}
+          ${rec.ihlal_tarihi ? `<span>İhlal Tarihi: <strong>${esc(rec.ihlal_tarihi)}</strong></span>` : ''}
+        </div>
+      </div>
+    </div>
+    ${personalHtml}
+    ${surveyHtml}
+  `;
+
+  document.getElementById('cvModal').classList.add('show');
+};
 
 window.openEdit = (id) => {
   const rec = allRecords.find(r => r.id === id);
@@ -875,6 +1130,14 @@ function exportExcel() {
     const rows = allRecords.filter(r => r.kurum === k.key).map((r, i) => {
       const obj = { '#': i + 1 };
       k.fields.forEach(f => { obj[f.label] = r[f.key] || ''; });
+      if (k.key === 'emniyet_zabita') {
+        const anket = (r.anket && typeof r.anket === 'object') ? r.anket : {};
+        SURVEY_SECTIONS.forEach(sec => {
+          sec.questions.forEach(q => {
+            obj[`${q.num}. ${q.text}`] = anket[q.key] || '';
+          });
+        });
+      }
       obj['Kaydeden'] = r.created_by || '';
       obj['Tarih'] = fmtDate(r.created_at);
       return obj;
