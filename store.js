@@ -86,17 +86,23 @@ async function initStore() {
       telefon TEXT DEFAULT '',
       anne_baba_adi TEXT DEFAULT '',
       ihlal_yeri TEXT DEFAULT '',
+      ihlal_tarihi TEXT DEFAULT '',
       ailevi_durum TEXT DEFAULT '',
       sosyal_yardim_durumu TEXT DEFAULT '',
       egitim_durumu TEXT DEFAULT '',
       ev_adresi TEXT DEFAULT '',
       yapilan_islem TEXT DEFAULT '',
+      anket JSONB DEFAULT '{}'::jsonb,
       created_by TEXT DEFAULT '',
       created_by_id TEXT DEFAULT '',
       created_at TIMESTAMPTZ DEFAULT NOW(),
       updated_at TIMESTAMPTZ DEFAULT NOW()
     );
   `);
+
+  // Safe migration for existing databases
+  await pool.query(`ALTER TABLE kt_kayitlar ADD COLUMN IF NOT EXISTS ihlal_tarihi TEXT DEFAULT ''`);
+  await pool.query(`ALTER TABLE kt_kayitlar ADD COLUMN IF NOT EXISTS anket JSONB DEFAULT '{}'::jsonb`);
 
   await pool.query(`
     CREATE TABLE IF NOT EXISTS kt_istekler (
@@ -306,15 +312,15 @@ async function insertKayitlar(records) {
     const { rows } = await pool.query(
       `INSERT INTO kt_kayitlar (
         id, kurum, ad_soyad, dogum_tarihi, tc, telefon, anne_baba_adi,
-        ihlal_yeri, ailevi_durum, sosyal_yardim_durumu, egitim_durumu,
-        ev_adresi, yapilan_islem, created_by, created_by_id, created_at, updated_at
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+        ihlal_yeri, ihlal_tarihi, ailevi_durum, sosyal_yardim_durumu, egitim_durumu,
+        ev_adresi, yapilan_islem, anket, created_by, created_by_id, created_at, updated_at
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15::jsonb,$16,$17,$18,$19)
       RETURNING *`,
       [
         r.id, r.kurum, r.ad_soyad, r.dogum_tarihi || '', r.tc || '', r.telefon || '',
-        r.anne_baba_adi || '', r.ihlal_yeri || '', r.ailevi_durum || '',
+        r.anne_baba_adi || '', r.ihlal_yeri || '', r.ihlal_tarihi || '', r.ailevi_durum || '',
         r.sosyal_yardim_durumu || '', r.egitim_durumu || '', r.ev_adresi || '',
-        r.yapilan_islem || '', r.created_by || '', r.created_by_id || '',
+        r.yapilan_islem || '', JSON.stringify(r.anket || {}), r.created_by || '', r.created_by_id || '',
         r.created_at, r.updated_at
       ]
     );
@@ -334,9 +340,9 @@ async function updateKayit(id, updates) {
     return db.kayitlar[idx];
   }
   const keys = Object.keys(updates);
-  const sets = keys.map((k, i) => `${k} = $${i + 1}`);
+  const sets = keys.map((k, i) => k === 'anket' ? `${k} = $${i + 1}::jsonb` : `${k} = $${i + 1}`);
   sets.push(`updated_at = $${keys.length + 1}`);
-  const vals = [...keys.map(k => updates[k]), now, id];
+  const vals = [...keys.map(k => k === 'anket' ? JSON.stringify(updates[k] || {}) : updates[k]), now, id];
   const { rows } = await pool.query(
     `UPDATE kt_kayitlar SET ${sets.join(', ')} WHERE id = $${keys.length + 2} RETURNING *`,
     vals

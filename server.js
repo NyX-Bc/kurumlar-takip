@@ -27,6 +27,7 @@ const DEFAULT_KURUMLAR = [
       { key: 'telefon', label: 'Telefon Numarası', type: 'tel', group: 'KİŞİSEL BİLGİLER' },
       { key: 'anne_baba_adi', label: 'Anne Baba Adı', type: 'text', group: 'KİŞİSEL BİLGİLER' },
       { key: 'ihlal_yeri', label: 'İhlal Yeri', type: 'text', group: 'İHLAL VE ADRES BİLGİLERİ' },
+      { key: 'ihlal_tarihi', label: 'İhlal Tarihi', type: 'date', group: 'İHLAL VE ADRES BİLGİLERİ' },
       { key: 'ev_adresi', label: 'Ev Adresi', type: 'text', group: 'İHLAL VE ADRES BİLGİLERİ' },
       { key: 'yapilan_islem', label: 'Yapılan İşlem', type: 'text', group: 'İŞLEM BİLGİLERİ' }
     ]
@@ -42,6 +43,7 @@ const DEFAULT_KURUMLAR = [
       { key: 'tc', label: 'TC', type: 'text', maxLength: 11, group: 'KİŞİSEL BİLGİLER' },
       { key: 'ailevi_durum', label: 'Ailevi Durum', type: 'text', group: 'SOSYAL DURUM BİLGİLERİ' },
       { key: 'sosyal_yardim_durumu', label: 'Sosyal Yardım Durumu', type: 'text', group: 'SOSYAL DURUM BİLGİLERİ' },
+      { key: 'ihlal_tarihi', label: 'İhlal Tarihi', type: 'date', group: 'ADRES VE İŞLEM BİLGİLERİ' },
       { key: 'ev_adresi', label: 'Ev Adresi', type: 'text', group: 'ADRES VE İŞLEM BİLGİLERİ' },
       { key: 'yapilan_islem', label: 'Yapılan İşlem', type: 'text', group: 'ADRES VE İŞLEM BİLGİLERİ' }
     ]
@@ -56,6 +58,7 @@ const DEFAULT_KURUMLAR = [
       { key: 'dogum_tarihi', label: 'Doğum Tarihi', type: 'date', group: 'KİŞİSEL BİLGİLER' },
       { key: 'tc', label: 'TC', type: 'text', maxLength: 11, group: 'KİŞİSEL BİLGİLER' },
       { key: 'ailevi_durum', label: 'Ailevi Durum', type: 'text', group: 'DURUM VE ADRES BİLGİLERİ' },
+      { key: 'ihlal_tarihi', label: 'İhlal Tarihi', type: 'date', group: 'DURUM VE ADRES BİLGİLERİ' },
       { key: 'ev_adresi', label: 'Ev Adresi', type: 'text', group: 'DURUM VE ADRES BİLGİLERİ' },
       { key: 'yapilan_islem', label: 'Yapılan İşlem', type: 'text', group: 'İŞLEM BİLGİLERİ' }
     ]
@@ -71,6 +74,7 @@ const DEFAULT_KURUMLAR = [
       { key: 'tc', label: 'TC', type: 'text', maxLength: 11, group: 'KİŞİSEL BİLGİLER' },
       { key: 'ailevi_durum', label: 'Ailevi Durum', type: 'text', group: 'EĞİTİM VE AİLE BİLGİLERİ' },
       { key: 'egitim_durumu', label: 'Eğitim Durumu', type: 'text', group: 'EĞİTİM VE AİLE BİLGİLERİ' },
+      { key: 'ihlal_tarihi', label: 'İhlal Tarihi', type: 'date', group: 'ADRES VE İŞLEM BİLGİLERİ' },
       { key: 'ev_adresi', label: 'Ev Adresi', type: 'text', group: 'ADRES VE İŞLEM BİLGİLERİ' },
       { key: 'yapilan_islem', label: 'Yapılan İşlem', type: 'text', group: 'ADRES VE İŞLEM BİLGİLERİ' }
     ]
@@ -80,8 +84,8 @@ const DEFAULT_KURUMLAR = [
 const VALID_KURUM_KEYS = DEFAULT_KURUMLAR.map(k => k.key);
 const ALLOWED_RECORD_FIELDS = [
   'ad_soyad', 'dogum_tarihi', 'tc', 'telefon', 'anne_baba_adi',
-  'ihlal_yeri', 'ailevi_durum', 'sosyal_yardim_durumu',
-  'egitim_durumu', 'ev_adresi', 'yapilan_islem'
+  'ihlal_yeri', 'ihlal_tarihi', 'ailevi_durum', 'sosyal_yardim_durumu',
+  'egitim_durumu', 'ev_adresi', 'yapilan_islem', 'anket'
 ];
 
 async function getKurumlarConfig() {
@@ -145,7 +149,17 @@ function pickRecordFields(body) {
   const clean = {};
   for (const f of ALLOWED_RECORD_FIELDS) {
     if (body[f] !== undefined) {
-      clean[f] = typeof body[f] === 'string' ? body[f].trim() : body[f];
+      if (f === 'anket') {
+        if (body.anket && typeof body.anket === 'object' && !Array.isArray(body.anket)) {
+          const cleanAnket = {};
+          for (const [k, v] of Object.entries(body.anket)) {
+            if (typeof v === 'string') cleanAnket[k] = v.trim();
+          }
+          clean.anket = cleanAnket;
+        }
+      } else {
+        clean[f] = typeof body[f] === 'string' ? body[f].trim() : body[f];
+      }
     }
   }
   return clean;
