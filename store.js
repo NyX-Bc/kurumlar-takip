@@ -17,16 +17,14 @@ if (usePostgres) {
 }
 
 function createSeedUsers() {
-  const adminHash = bcrypt.hashSync('admin123', 10);
-  const userHash = bcrypt.hashSync('123456', 10);
   const now = new Date().toISOString();
 
   return [
-    { id: 'usr-admin', username: 'admin', password: adminHash, name: 'Sistem Yöneticisi', role: 'admin', kurum: 'all', created_at: now },
-    { id: 'usr-emniyet', username: 'emniyet', password: userHash, name: 'Emniyet / Zabıta Kullanıcısı', role: 'user', kurum: 'emniyet_zabita', created_at: now },
-    { id: 'usr-aile', username: 'aile', password: userHash, name: 'Aile ve Sosyal Politikalar Kullanıcısı', role: 'user', kurum: 'aile_sosyal', created_at: now },
-    { id: 'usr-sosyal', username: 'sosyal', password: userHash, name: 'Sosyal Hizmetler Kullanıcısı', role: 'user', kurum: 'sosyal_hizmetler', created_at: now },
-    { id: 'usr-meb', username: 'meb', password: userHash, name: 'Milli Eğitim Kullanıcısı', role: 'user', kurum: 'milli_egitim', created_at: now }
+    { id: 'usr-admin', username: 'admin', password: bcrypt.hashSync('admin123', 10), name: 'Sistem Yöneticisi', role: 'admin', kurum: 'all', created_at: now },
+    { id: 'usr-emniyet', username: 'emniyet', password: bcrypt.hashSync('emniyet123', 10), name: 'Emniyet / Zabıta Kullanıcısı', role: 'user', kurum: 'emniyet_zabita', created_at: now },
+    { id: 'usr-aile', username: 'aile', password: bcrypt.hashSync('aile123', 10), name: 'Aile ve Sosyal Politikalar Kullanıcısı', role: 'user', kurum: 'aile_sosyal', created_at: now },
+    { id: 'usr-sosyal', username: 'sosyal', password: bcrypt.hashSync('sosyal123', 10), name: 'Sosyal Hizmetler Kullanıcısı', role: 'user', kurum: 'sosyal_hizmetler', created_at: now },
+    { id: 'usr-meb', username: 'meb', password: bcrypt.hashSync('meb123', 10), name: 'Milli Eğitim Kullanıcısı', role: 'user', kurum: 'milli_egitim', created_at: now }
   ];
 }
 
@@ -153,6 +151,21 @@ async function initStore() {
         [u.id, u.username, u.password, u.name, u.role, u.kurum, u.created_at]
       );
     }
+  }
+
+  // One-time migration: update default institution passwords to <username>123
+  const pwMig = await getSetting('passwords_v2_migrated');
+  if (!pwMig) {
+    const updates = [
+      ['usr-emniyet', 'emniyet123'],
+      ['usr-aile', 'aile123'],
+      ['usr-sosyal', 'sosyal123'],
+      ['usr-meb', 'meb123']
+    ];
+    for (const [uid, plain] of updates) {
+      await pool.query('UPDATE kt_users SET password = $1 WHERE id = $2', [bcrypt.hashSync(plain, 10), uid]);
+    }
+    await setSetting('passwords_v2_migrated', { done: true, at: new Date().toISOString() });
   }
   console.log('Depolama modu: PostgreSQL (kalıcı veritabanı aktif)');
 }
