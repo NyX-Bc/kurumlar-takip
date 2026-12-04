@@ -505,18 +505,26 @@ function renderSavedTable() {
     return;
   }
 
-  tbody.innerHTML = rows.map((r, i) => `
+  const isEmniyetSaved = activeKurumKey === 'emniyet_zabita';
+  tbody.innerHTML = rows.map((r, i) => {
+    const filledCnt = countFilledSurvey(r.anket);
+    const surveyBtn = isEmniyetSaved
+      ? `<button class="btn ${filledCnt > 0 ? 'btn-green' : 'btn-amber'}" style="padding:5px 9px; font-size:12px;" onclick="openSavedSurvey('${r.id}')">${filledCnt > 0 ? `Anket (${filledCnt}/${TOTAL_SURVEY_QUESTIONS})` : 'Anket Doldur'}</button>`
+      : '';
+    return `
     <tr>
       <td style="color:#64748b; font-weight:600;">${i + 1}</td>
       ${k.fields.map(f => `<td>${esc(r[f.key] || '-')}</td>`).join('')}
       <td style="white-space:nowrap;">
+        ${surveyBtn}
         <button class="btn btn-blue" style="padding:5px 9px; font-size:12px;" onclick="openCvModal('${r.id}')">İçeriği Gör</button>
         <button class="btn btn-outline" style="padding:5px 9px; font-size:12px;" onclick="openEdit('${r.id}')">Düzenle</button>
         <button class="btn btn-outline" style="padding:5px 9px; font-size:12px;" onclick="openReqForRecord('${r.id}')">İstek</button>
         <button class="btn btn-outline" style="padding:5px 9px; font-size:12px; color:#dc2626;" onclick="delRecord('${r.id}')">Sil</button>
       </td>
     </tr>
-  `).join('');
+  `;
+  }).join('');
 }
 
 // ==================== ANKET (B-C-D-E) & CV DOSYA GÖRÜNÜMÜ ====================
