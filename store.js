@@ -20,11 +20,12 @@ function createSeedUsers() {
   const now = new Date().toISOString();
 
   return [
-    { id: 'usr-admin', username: 'admin', password: bcrypt.hashSync('admin123', 10), name: 'Sistem Yöneticisi', role: 'admin', kurum: 'all', created_at: now },
-    { id: 'usr-emniyet', username: 'emniyet', password: bcrypt.hashSync('emniyet123', 10), name: 'Emniyet / Zabıta Kullanıcısı', role: 'user', kurum: 'emniyet_zabita', created_at: now },
-    { id: 'usr-aile', username: 'aile', password: bcrypt.hashSync('aile123', 10), name: 'Aile ve Sosyal Politikalar Kullanıcısı', role: 'user', kurum: 'aile_sosyal', created_at: now },
-    { id: 'usr-sosyal', username: 'sosyal', password: bcrypt.hashSync('sosyal123', 10), name: 'Sosyal Hizmetler Kullanıcısı', role: 'user', kurum: 'sosyal_hizmetler', created_at: now },
-    { id: 'usr-meb', username: 'meb', password: bcrypt.hashSync('meb123', 10), name: 'Milli Eğitim Kullanıcısı', role: 'user', kurum: 'milli_egitim', created_at: now }
+    { id: 'usr-admin', username: 'Adminsbb', password: bcrypt.hashSync('Sbb05454', 10), name: 'Sistem Yöneticisi', role: 'admin', kurum: 'all', created_at: now },
+    { id: 'usr-zabita', username: 'Zabitasbb', password: bcrypt.hashSync('zabitasakarya5454', 10), name: 'Büyükşehir Zabıta', role: 'user', kurum: 'emniyet_zabita', created_at: now },
+    { id: 'usr-emniyet', username: 'Emniyet', password: bcrypt.hashSync('Emniyetsakarya054', 10), name: 'İl Emniyet Müdürlüğü', role: 'user', kurum: 'emniyet_zabita', created_at: now },
+    { id: 'usr-aile', username: 'Ailesosyal', password: bcrypt.hashSync('Ailesosyal054', 10), name: 'Aile ve Sosyal Politikalar', role: 'user', kurum: 'aile_sosyal', created_at: now },
+    { id: 'usr-sosyal', username: 'Sosyalhizmet', password: bcrypt.hashSync('Sbbsosyal054', 10), name: 'Sosyal Hizmetler Dairesi', role: 'user', kurum: 'sosyal_hizmetler', created_at: now },
+    { id: 'usr-meb', username: 'Meb', password: bcrypt.hashSync('Meb054', 10), name: 'Milli Eğitim Müdürlüğü', role: 'user', kurum: 'milli_egitim', created_at: now }
   ];
 }
 
@@ -153,19 +154,23 @@ async function initStore() {
     }
   }
 
-  // One-time migration: update default institution passwords to <username>123
-  const pwMig = await getSetting('passwords_v2_migrated');
-  if (!pwMig) {
-    const updates = [
-      ['usr-emniyet', 'emniyet123'],
-      ['usr-aile', 'aile123'],
-      ['usr-sosyal', 'sosyal123'],
-      ['usr-meb', 'meb123']
-    ];
-    for (const [uid, plain] of updates) {
-      await pool.query('UPDATE kt_users SET password = $1 WHERE id = $2', [bcrypt.hashSync(plain, 10), uid]);
+  // One-time migration: update to SBB official 6 accounts (Zabitasbb, Emniyet, Ailesosyal, Sosyalhizmet, Meb, Adminsbb)
+  const v3Mig = await getSetting('passwords_v3_sbb_migrated');
+  if (!v3Mig) {
+    for (const u of createSeedUsers()) {
+      await pool.query(
+        `INSERT INTO kt_users (id, username, password, name, role, kurum, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)
+         ON CONFLICT (id) DO UPDATE SET
+           username = EXCLUDED.username,
+           password = EXCLUDED.password,
+           name = EXCLUDED.name,
+           role = EXCLUDED.role,
+           kurum = EXCLUDED.kurum`,
+        [u.id, u.username, u.password, u.name, u.role, u.kurum, u.created_at]
+      );
     }
-    await setSetting('passwords_v2_migrated', { done: true, at: new Date().toISOString() });
+    await setSetting('passwords_v3_sbb_migrated', { done: true, at: new Date().toISOString() });
   }
   console.log('Depolama modu: PostgreSQL (kalıcı veritabanı aktif)');
 }
